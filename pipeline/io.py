@@ -27,9 +27,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def resolve_data_dir(env: dict[str, str] | None = None) -> Path:
-    """Locate the data repo: $STL_DATA_DIR, then a sibling folder, then a nested folder.
+    """Locate the data repo: $STL_DATA_DIR, then a nested folder (gitignored), then a sibling.
 
-    The nested location is tolerated (it is gitignored) but the sibling layout is preferred.
+    The project keeps a sparse checkout nested at ./stl-hackathon-2026-grid-starter; judges can
+    instead clone it beside the project or point STL_DATA_DIR anywhere.
     """
     env = os.environ if env is None else env
     if env.get("STL_DATA_DIR"):
@@ -37,7 +38,7 @@ def resolve_data_dir(env: dict[str, str] | None = None) -> Path:
         if not path.is_dir():
             raise FileNotFoundError(f"STL_DATA_DIR does not exist: {path}")
         return path
-    for candidate in (PROJECT_ROOT.parent / DATA_DIR_NAME, PROJECT_ROOT / DATA_DIR_NAME):
+    for candidate in (PROJECT_ROOT / DATA_DIR_NAME, PROJECT_ROOT.parent / DATA_DIR_NAME):
         if candidate.is_dir():
             return candidate
     raise FileNotFoundError(

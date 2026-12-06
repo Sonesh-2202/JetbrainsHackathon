@@ -24,6 +24,10 @@ rosters.csv
 # Local scratch output from exploration scripts (may contain raw values)
 scratch/
 
+# Private reference docs (hackathon brief, build spec, checklist, agent rules): never push
+docs_user/
+/AGENTS.md
+
 # Python / tooling
 __pycache__/
 *.py[cod]

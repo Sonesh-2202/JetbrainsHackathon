@@ -57,6 +57,8 @@ def test_resolve_data_dir_env_missing_raises(tmp_path: Path) -> None:
         "stl-hackathon-2026-grid-starter/README.md",
         "meta/games.csv",
         "exports/series.csv",
+        "docs_user/CHECKLIST_README.md",
+        "AGENTS.md",
     ],
 )
 def test_leak_check_flags_data(path: str) -> None:

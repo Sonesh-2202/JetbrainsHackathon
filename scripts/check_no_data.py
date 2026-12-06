@@ -15,7 +15,9 @@ import sys
 FORBIDDEN = re.compile(
     r"\.(zst|jsonl|parquet|sqlite|duckdb)$"
     r"|stl-hackathon-2026-grid-starter"
-    r"|(^|/)(series|tournaments|teams|players|characters|games|rosters)\.csv$",
+    r"|(^|/)(series|tournaments|teams|players|characters|games|rosters)\.csv$"
+    # Private reference docs are never pushed.
+    r"|^docs_user/|^AGENTS\.md$",
     re.IGNORECASE,
 )
 
