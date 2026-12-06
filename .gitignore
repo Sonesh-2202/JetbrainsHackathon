@@ -23,6 +23,10 @@ rosters.csv
 
 # Local scratch output from exploration scripts (may contain raw values)
 scratch/
+# Web app: aggregate copies and the build output that contains them. Gitignored until
+# open question 2 (binned aggregates in a public demo) is answered.
+web/public/data/
+web/dist/
 
 # Private reference docs (hackathon brief, build spec, checklist, agent rules): never push
 docs_user/

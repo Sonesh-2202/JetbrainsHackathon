@@ -1,0 +1,114 @@
+/* Shape, type, space and motion tokens. Colour tokens are generated from src/lib/palette.ts. */
+:root {
+  --font-display: "Big Shoulders Display", "Arial Narrow", Arial, sans-serif;
+  --font-text: "Schibsted Grotesk", system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+
+  --radius: 2px;
+  --notch: 12px;
+  --hairline: 1px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+
+  --fs-micro: 0.75rem;
+  --fs-small: 0.8125rem;
+  --fs-body: 1.0625rem;
+  --fs-lead: clamp(1.125rem, 0.9rem + 0.6vw, 1.375rem);
+  --fs-h3: 1.5rem;
+  --fs-h2: clamp(2rem, 1.2rem + 2.6vw, 2.75rem);
+  --fs-display: clamp(3.25rem, 1.2rem + 8vw, 7.5rem);
+  --fs-numeral: clamp(4.5rem, 2.5rem + 7vw, 8rem);
+
+  --ease-snap: cubic-bezier(0.2, 0, 0, 1);
+  --ease-wipe: cubic-bezier(0.7, 0, 0.2, 1);
+  --dur-tick: 120ms;
+  --dur-quick: 220ms;
+  --dur-base: 420ms;
+  --dur-slow: 900ms;
+  --dur-hero: 1200ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--ink-950);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ink-950);
+  color: var(--bone-100);
+  font-family: var(--font-text);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  font-feature-settings: "kern", "liga";
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Static grain on large dark surfaces. Opacity stays at or below 4 percent. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--bone-100);
+  outline-offset: 3px;
+}
+
+.display {
+  font-family: var(--font-display);
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 0.92;
+  letter-spacing: 0.005em;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--bone-400);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,32 @@
+﻿{
+    "name":  "skyline-scout-web",
+    "private":  true,
+    "version":  "0.1.0",
+    "type":  "module",
+    "description":  "Skyline Scout web app (static build). Aggregates are loaded from public/data, which is gitignored until open question 2 is answered.",
+    "scripts":  {
+                    "data:sync":  "node scripts/sync-data.mjs",
+                    "dev":  "vite",
+                    "typecheck":  "tsc --noEmit",
+                    "build":  "tsc --noEmit \u0026\u0026 vite build",
+                    "preview":  "vite preview",
+                    "contrast":  "node scripts/contrast.ts",
+                    "screenshot":  "node scripts/screenshot.mjs"
+                },
+    "dependencies":  {
+                         "@fontsource-variable/archivo":  "^5.3.1",
+                         "@fontsource/big-shoulders-display":  "^5.3.1",
+                         "@fontsource/jetbrains-mono":  "^5.3.1",
+                         "@fontsource/schibsted-grotesk":  "^5.3.1",
+                         "react":  "^19.3.1",
+                         "react-dom":  "^19.3.1"
+                     },
+    "devDependencies":  {
+                            "@types/react":  "^19.3.3",
+                            "@types/react-dom":  "^19.3.0",
+                            "@vitejs/plugin-react":  "^6.3.1",
+                            "playwright-core":  "^1.65.2",
+                            "typescript":  "^7.0.2",
+                            "vite":  "^8.4.1"
+                        }
+}

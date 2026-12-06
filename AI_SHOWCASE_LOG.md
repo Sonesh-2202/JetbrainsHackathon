@@ -109,3 +109,28 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 **Declined earlier:** making the project look as if it were built in PyCharm. Nothing was changed to suggest that.
 
 **Human changes:** none in this session. Needed from the human: confirm the demo opponents and the site labelling (open question 13), review the assumed landing reach (open question 14), and the organizers' answer on publishing binned data (open question 2).
+
+## 2026-12-06 · Front-end step 1, style tile · Kiro (IDE agent)
+
+**Prompt:** Read the design brief and the build prompt in full. Write PRODUCT.md and DESIGN.md from sections 2 to 6, collect the section 3.3 references, build one style tile with a real heatmap and one evidence chip, then stop for approval.
+
+**Result:**
+- Reference research with web_fetch: 12 sources opened and read as text, listed in docs/design/references.md. Eight sources could not be opened or gave no content. No reference was checked visually.
+- web/ scaffolded with Vite 8, React 19 and TypeScript 7. Fonts are self-hosted Fontsource Latin subsets (OFL-1.1).
+- Style tile: a heatmap for FlyQuest Red's Viper placeable casts on Haven defense (109 casts in 21 cells, hottest 73), an evidence meter (88 / 141 rounds, 62%, 95% CI 54-70%), a type comparison, the palette with contrast ratios, the panel shape and nine glyphs.
+- Checks: typecheck, production build, contrast script (every text role passes AA; no palette colour matches Riot's brief values), browser run at 390 and 1280 px (no console errors, no horizontal overflow, the six real values present), pytest (59 pass), leak check (clean).
+
+**Mistakes the AI made, and how they were caught:**
+- A Fontsource import with a `.css` suffix failed in Vite, because that package's exports map adds the suffix itself. Caught by the dev server log.
+- CSS Modules hashed the global `display` class, so the main numeral rendered at body size. Caught in the first screenshot.
+- Background swatches were labelled as failing contrast. Caught in the screenshot review and fixed.
+- The first specimen text used numbers from the brief (14 / 18, 0:24), not from the data. Caught on re-reading the spec. Replaced with values from the row.
+- A sub-agent was started for a check that did not need one. It returned nothing useful.
+
+**Limits I want stated plainly:**
+- The type choice rests on one side-by-side render. It needs the step 5 review.
+- The 1 Hz flag is team-level only, because the aggregate has no per-map counts.
+- Reference moves come from page text, not from how the pages look.
+- The Impeccable detector has not been run.
+
+**Human changes:** none in this session. The art direction was decided before it. Needed from the human: approve or change the style tile (open question 16), and decide whether per-map 1 Hz counts go into the pipeline (open question 15).

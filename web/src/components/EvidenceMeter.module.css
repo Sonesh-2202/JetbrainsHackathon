@@ -1,0 +1,102 @@
+.meter {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.numeral {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  line-height: 0.85;
+}
+
+.count {
+  font-size: var(--fs-numeral);
+  color: var(--bone-100);
+}
+
+.of {
+  font-size: clamp(1.5rem, 1rem + 2vw, 2.25rem);
+  color: var(--bone-400);
+}
+
+.unit {
+  color: var(--bone-400);
+  font-size: var(--fs-small);
+}
+
+.stat {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  margin-top: var(--space-2);
+}
+
+.share {
+  font-size: var(--fs-h3);
+  font-weight: 700;
+  color: var(--signal);
+}
+
+.ci {
+  font-size: var(--fs-small);
+  color: var(--bone-400);
+}
+
+/* 0 to 100 percent axis. The bar is the interval; the mark is the observed share. */
+.axis {
+  position: relative;
+  height: 28px;
+  margin-top: var(--space-2);
+}
+
+.track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 1px;
+  background: var(--rule);
+}
+
+.interval {
+  position: absolute;
+  top: 4px;
+  height: 9px;
+  background: var(--ink-700);
+  border-left: 1px solid var(--bone-400);
+  border-right: 1px solid var(--bone-400);
+}
+
+.point {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 17px;
+  margin-left: -1px;
+  background: var(--signal);
+}
+
+.ticks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-micro);
+  color: var(--bone-400);
+}
+
+.notes {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+  color: var(--bone-400);
+}

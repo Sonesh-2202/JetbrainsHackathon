@@ -1,0 +1,53 @@
+.panel {
+  position: relative;
+  min-width: 0;
+}
+
+/* The 1px rule is the frame colour showing through a 1px inset. */
+.frame {
+  padding: 1px;
+  background: var(--rule);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--notch)) 0,
+    100% var(--notch),
+    100% 100%,
+    0 100%
+  );
+}
+
+.inner {
+  height: 100%;
+  padding: var(--space-5);
+  background: var(--ink-900);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--notch)) 0,
+    100% var(--notch),
+    100% 100%,
+    0 100%
+  );
+}
+
+.bracketTopLeft,
+.bracketBottomRight {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 0 solid var(--signal);
+  pointer-events: none;
+}
+
+.bracketTopLeft {
+  top: -6px;
+  left: -6px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+}
+
+.bracketBottomRight {
+  right: -6px;
+  bottom: -6px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+}
