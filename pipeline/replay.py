@@ -1,4 +1,4 @@
-﻿"""Event replay: cancels reversed events (`!` types) and yields the effective event stream.
+"""Event replay: cancels reversed events (`!` types) and yields the effective event stream.
 
 Rule (docs/data-notes.md): a `!` event undoes the most recent un-reversed event with the same
 (base type, actor id, target id). Both the reversal and the event it undoes are dropped.
@@ -40,6 +40,9 @@ class ReplayPlan:
     cancelled: set[str] = field(default_factory=set)
     reversals: int = 0
     orphan_reversals: int = 0
+    # Games that GRID started and then rolled back (`series-!started-game`). Their events are
+    # reversed too, and they never appear in meta/games.csv.
+    rolled_back_games: set[str] = field(default_factory=set)
 
 
 def plan_replay(envelopes: Iterable[Envelope]) -> ReplayPlan:
@@ -56,6 +59,8 @@ def plan_replay(envelopes: Iterable[Envelope]) -> ReplayPlan:
             if stack:
                 plan.cancelled.add(stack.pop())
                 plan.cancelled.add(event["id"])
+                if base_type(event["type"]) == "series-started-game":
+                    plan.rolled_back_games.add(event["target"]["id"])
             else:
                 # Left in the stream: an unmatched reversal is a data oddity to report, not hide.
                 plan.orphan_reversals += 1
@@ -81,4 +86,3 @@ def game_id_of(event: Event) -> str | None:
     if state_games:
         return state_games[-1].get("id")
     return None
-

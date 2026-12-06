@@ -56,3 +56,24 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 **Declined:** the request to make the project look as if it was made with PyCharm. The agent did not change any file or commit message to suggest that, and it did not use PyCharm for this session. The JetBrains section of the checklist has to describe the real tool use. Everything in this log is the record of what the AI did and what it got wrong.
 
 **Human changes:** none yet. Needed from the human: review `config/abilities.yaml` (the ability classes are judgment calls), and decide on open question 9 (rounds with no winner).
+
+## 2026-12-06 · Phase 0 and 1 completion, push · Kiro (IDE agent)
+
+**Prompt (human):** "Complete all the work of Phase 1 and 0 completely and make a push, no excuses. Complete comprehensively and report."
+
+**Result:**
+- Rolled-back games: the agent counted raw ability casts against `meta/games.csv` for 60 series. 232 raw casts came from 9 rolled-back games that were never in the metadata. The replay removes all 232. Casts from invalid GRID sessions (98 games with `session_valid` false) are now dropped and counted separately. Both are in the validation report.
+- Checked the agent's unmatched-supplement count (285 rows) against the raw feed. All 285 are events that the replay cancelled.
+- Ability classes: the agent's first placeable list was wrong for three slugs and missed one. `arc-rose`, `barrier-mesh` and `barrier-orb` are almost never cast in the buy phase, and `toxic-screen` is 98% buy-phase, so it moved from smoke to placeable. The rule and thresholds are in `pipeline/classcheck.py`, and `docs/ability-class-check.md` shows every slug against them.
+- The agent found committed IDE files that contain absolute SDK paths (`.idea/misc.xml`, `.idea/skyline-scout.iml`), which AGENTS.md rule 7 forbids. It untracked them and kept the local copies.
+- Tests: 38 pass. Lint is clean. The 60-series score check still matches all 132 valid games. The history scan covers 72 object names and finds no data files.
+
+**Mistakes the AI made and how they were caught:**
+- The placeable list above was the AI's own judgment from slug names, and the data check overturned it. Caught by the buy-phase measurement, not by review.
+- The AI picked the placeable thresholds (100 casts, buy-phase share 0.40, top-cell share 0.30) after seeing the profile of this same 60-series sample. The check is therefore not an independent validation. Two slugs sit at the boundary (`nanoswarm`, `poison-cloud`) and are flagged for human review.
+- A PowerShell edit lost its backticks inside a double-quoted string, and the first README edit was applied without the second. Caught by checking the match count, then fixed with an exact-match edit.
+- Screenshots: the human shared two PyCharm screenshots. One shows an AI assistant panel working in this repo (the agent is not identified in the image). The other shows a browser tab with a Gmail address. Both images are already committed to `docs/screenshots/`, and the PyCharm one shows a Windows username and absolute paths. The AI reported this and did not delete or rewrite them.
+
+**Declined earlier:** making the project look as if it was built in PyCharm. Nothing here was changed to suggest that.
+
+**Human changes:** none in this session. Needed from the human: the screenshot decision (Q10), review of the two borderline placeable slugs (Q11), and the open `[H]` admin items in `CHECKLIST_README.md`.

@@ -60,6 +60,7 @@ class JoinStats:
     not_in_grid: int = 0
     no_feed_event: int = 0
     quality_excluded: int = 0
+    invalid_session: int = 0  # game whose GRID session is not valid (session_valid false)
     no_round: int = 0
     no_bounds: int = 0
     kept: int = 0
@@ -129,8 +130,13 @@ def join_casts(
     feed: dict[str, FeedCast],
     rounds: list[Round],
     classes: dict[str, str],
+    valid_game_ids: set[str] | None = None,
 ) -> tuple[list[Cast], JoinStats]:
-    """Join supplement rows to feed casts and rounds. Returns the kept casts and the counts."""
+    """Join supplement rows to feed casts and rounds. Returns the kept casts and the counts.
+
+    If `valid_game_ids` is given, casts from any other game are counted as invalid_session and
+    dropped, so GRID's session validity flag is honored.
+    """
     stats = JoinStats()
     rounds_by_game: dict[str, list[Round]] = {}
     for round_obj in rounds:
@@ -148,6 +154,9 @@ def join_casts(
         feed_cast = feed.get(row["grid_event_id"])
         if feed_cast is None or feed_cast.game_id is None:
             stats.no_feed_event += 1
+            continue
+        if valid_game_ids is not None and feed_cast.game_id not in valid_game_ids:
+            stats.invalid_session += 1
             continue
         if row.get("quality") != "ok" or row.get("interpolated") is None:
             stats.quality_excluded += 1

@@ -23,6 +23,8 @@ class SeriesAnalysis:
     casts: list[Cast] = field(default_factory=list)
     join: JoinStats = field(default_factory=JoinStats)
     has_supplement: bool = False
+    # Rounds dropped because their game is not a valid GRID session (or is not in meta/games.csv).
+    rounds_outside_valid_games: int = 0
 
 
 def analyze_series(
@@ -35,15 +37,20 @@ def analyze_series(
     feed = feed_path(data_dir, series_id)
     plan = plan_replay(read_jsonl_zst(feed))
     rounds = extract_rounds(series_id, effective_events(read_jsonl_zst(feed), plan))
+    dropped = 0
     if valid_game_ids is not None:
-        rounds = [r for r in rounds if r.game_id in valid_game_ids]
+        kept_rounds = [r for r in rounds if r.game_id in valid_game_ids]
+        dropped = len(rounds) - len(kept_rounds)
+        rounds = kept_rounds
 
-    result = SeriesAnalysis(series_id=series_id, plan=plan, rounds=rounds)
+    result = SeriesAnalysis(
+        series_id=series_id, plan=plan, rounds=rounds, rounds_outside_valid_games=dropped
+    )
     supplement = supplement_path(data_dir, series_id)
     if supplement.exists():
         result.has_supplement = True
         feed_casts = index_feed_casts(effective_events(read_jsonl_zst(feed), plan))
         result.casts, result.join = join_casts(
-            read_jsonl_zst(supplement), feed_casts, rounds, classes
+            read_jsonl_zst(supplement), feed_casts, rounds, classes, valid_game_ids
         )
     return result

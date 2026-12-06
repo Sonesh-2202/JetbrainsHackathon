@@ -1,27 +1,26 @@
 # Ability classes for utility analysis.
 #
-# PROPOSED: derived from the ability slugs in docs/data-notes.md. The data gives slugs, agents
-# and slots, but not ability behavior, so these classes need human review, and each placeable
-# class needs a data check (casts cluster at the same spots across rounds, mostly in freezetime).
+# Placeable class: set by the data rule in pipeline/classcheck.py (buy-phase share, repeated
+# spots, minimum casts). The result for every slug is in docs/ability-class-check.md, generated
+# by `python -m pipeline.cli ability-check`.
+#
+# The other classes (recon, smoke, flash) are still PROPOSED from slug names. The check does not
+# test them, and they need human review.
 #
 # Slots: ULTIMATE casts are always class `ultimate` in code, whatever this file says.
-# Any slug not listed here is class `other` (damage, movement, and abilities still to decide).
-# Agents with no decided classes yet: veto, iso, waylay.
+# Any slug not listed here is class `other`.
 classes:
   placeable:
-    - trapwire        # cypher
+    - trapwire        # cypher, buy-phase 0.83
+    - toxic-screen    # viper, buy-phase 0.98. Corrected from smoke by the data check.
     - cyber-cage      # cypher
     - spycam          # cypher
     - alarmbot        # killjoy
     - turret          # killjoy
-    - nanoswarm       # killjoy
     - trademark       # chamber
     - razorvine       # vyse
     - shear           # vyse
-    - arc-rose        # vyse
     - sonic-sensor    # deadlock
-    - barrier-mesh    # deadlock
-    - barrier-orb     # sage
   recon:
     - recon-bolt      # sova
     - owl-drone       # sova
@@ -35,8 +34,7 @@ classes:
     - dark-cover      # omen
     - sky-smoke       # brimstone
     - nebula-dissipate # astra
-    - toxic-screen    # viper
-    - poison-cloud    # viper
+    - poison-cloud    # viper, buy-phase 0.39 (just under the 0.40 placeable rule)
     - cove            # harbor
     - high-tide       # harbor
     - ruse            # clove
@@ -48,3 +46,16 @@ classes:
     - curveball       # phoenix
     - blindside       # yoru
     - leer            # reyna
+
+# Slugs that were proposed as placeable but failed the data rule. They stay `other`.
+#   arc-rose (vyse): buy-phase 0.00. Cast mid-round.
+#   barrier-mesh (deadlock): buy-phase 0.09.
+#   barrier-orb (sage): buy-phase 0.07.
+#   nanoswarm (killjoy): buy-phase 0.48 but top-cell share 0.2xx-0.30, just under the rule. Borderline, needs human review.
+# Veto (crosscut, chokehold, interceptor) has fewer than 100 casts each, so the rule cannot
+# decide. Iso and Waylay slugs all fail the rule, so they stay `other`.
+not_placeable_checked:
+  - arc-rose
+  - barrier-mesh
+  - barrier-orb
+  - nanoswarm  # borderline, see above

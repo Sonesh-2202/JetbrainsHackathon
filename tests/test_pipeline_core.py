@@ -13,6 +13,7 @@ from pipeline.geometry import bin_points, normalize, time_bucket
 from pipeline.replay import effective_events, plan_replay
 from pipeline.rounds import OVERTIME_FIRST_ROUND, extract_rounds
 from pipeline.utility import (
+    Cast,
     FeedCast,
     classify,
     index_feed_casts,
@@ -308,7 +309,7 @@ def test_classify_uses_ultimate_slot_then_config() -> None:
 def test_shipped_ability_config_has_no_duplicate_slugs() -> None:
     mapping = load_ability_classes()
     assert mapping["trapwire"] == "placeable"
-    assert mapping["toxic-screen"] == "smoke"
+    assert mapping["toxic-screen"] == "placeable"  # corrected by the data check
     assert len(mapping) == len(set(mapping))
 
 
@@ -343,6 +344,77 @@ def test_bin_points_counts_and_skips_outside() -> None:
     assert grid == [[1, 0], [0, 2]]
     with pytest.raises(ValueError):
         bin_points([], bins=0)
+
+
+def test_rolled_back_game_is_recorded_and_its_casts_are_reversed() -> None:
+    start = ev(
+        "start-rb",
+        "series-started-game",
+        {"type": "series", "id": "series-1"},
+        {"type": "game", "id": "game-rb"},
+    )
+    rollback = ev(
+        "rb-1",
+        "series-!started-game",
+        {"type": "series", "id": "series-1"},
+        {"type": "game", "id": "game-rb"},
+    )
+    envelopes = [env(1, "t", start), env(2, "t", rollback)]
+    plan = plan_replay(envelopes)
+    assert plan.rolled_back_games == {"game-rb"}
+    assert plan.cancelled == {"start-rb", "rb-1"}
+
+
+def test_join_counts_casts_from_invalid_sessions_separately() -> None:
+    envelopes = one_round(1, 0, T_A, {T_A: "attacker", T_B: "defender"})
+    envelopes.append(env(50, "2025-01-01T12:00:10.000Z", _cast_event("c-ok", "p1", "trapwire")))
+    plan = plan_replay(envelopes)
+    rounds = extract_rounds("series-1", effective_events(envelopes, plan))
+    feed = index_feed_casts(effective_events(envelopes, plan))
+    rows = [_supp("c-ok")]
+    casts, stats = join_casts(rows, feed, rounds, CLASSES, valid_game_ids={"some-other-game"})
+    assert casts == []
+    assert stats.invalid_session == 1 and stats.no_round == 0 and stats.kept == 0
+    casts, stats = join_casts(rows, feed, rounds, CLASSES, valid_game_ids={GAME})
+    assert len(casts) == 1 and stats.invalid_session == 0
+
+
+def _synthetic_cast(slug: str, u: float, v: float, time_in_round: float, map_name: str) -> Cast:
+    return Cast(
+        series_id="s",
+        game_id="g",
+        round_number=1,
+        team_id=T_A,
+        side="attacker",
+        player_id="p",
+        ability=slug,
+        slot="ABILITY_1",
+        ability_class="other",
+        time_in_round=time_in_round,
+        x=0.0,
+        y=0.0,
+        u=u,
+        v=v,
+        map_name=map_name,
+        frame_gap_ms=200,
+    )
+
+
+def test_profile_separates_repeated_setup_from_spread_casts() -> None:
+    from pipeline.classcheck import profile_slugs
+
+    casts = []
+    for _ in range(40):  # same spot every round, in the buy phase
+        casts.append(_synthetic_cast("trapwire", 0.31, 0.62, -4.0, "lotus"))
+    for i in range(40):  # spread over the map, mid-round
+        casts.append(
+            _synthetic_cast("dash", (i % 10) / 10 + 0.05, (i // 10) / 4 + 0.05, 25.0, "lotus")
+        )
+    by_slug = {p.slug: p for p in profile_slugs(casts)}
+    assert by_slug["trapwire"].pre_round_share == pytest.approx(1.0)
+    assert by_slug["trapwire"].top_cell_share == pytest.approx(1.0)
+    assert by_slug["dash"].pre_round_share == pytest.approx(0.0)
+    assert by_slug["dash"].top_cell_share is not None and by_slug["dash"].top_cell_share < 0.5
 
 
 def test_timestamps_are_utc_aware() -> None:

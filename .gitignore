@@ -40,3 +40,7 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# Contain absolute paths to the local SDK (AGENTS.md rule 7). Keep them local only.
+.idea/misc.xml
+.idea/skyline-scout.iml

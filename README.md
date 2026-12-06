@@ -2,7 +2,7 @@
 
 A visual VALORANT scouting tool for Cloud9 coaches: where opponents place their utility, how they use the Operator, and how sure we are ("14 / 18 rounds"). Built for the Cloud9 x JetBrains Sky's The Limit Hackathon 2026, Category 1.
 
-Status: early development (data pipeline). The web app, screenshots and live demo come later.
+Status: the data pipeline works on the GRID starter data (rounds, utility casts, validation against official scores). The web app and live demo come later.
 
 ## Data is not included
 
@@ -26,6 +26,16 @@ python -m venv .venv
 ```
 
 Python 3.14+ reads `.zst` with the standard library. Older versions install `zstandard` automatically.
+
+### Pipeline commands (need the data repo)
+
+```bash
+.venv/bin/python -m pipeline.cli validate --sample 60          # rounds vs official per-game scores
+.venv/bin/python -m pipeline.cli heatmap --team 79 --map lotus # binned casts, written to scratch/
+.venv/bin/python -m pipeline.cli ability-check --sample 60     # writes docs/ability-class-check.md
+```
+
+Command output is counts only. Files go to the gitignored `scratch/` folder, except the generated doc in `docs/`.
 
 ## Data safety
 

@@ -1,4 +1,4 @@
-﻿"""Cross-check derived rounds against the official per-game scores in meta/games.csv."""
+"""Cross-check derived rounds against the official per-game scores in meta/games.csv."""
 
 from __future__ import annotations
 
@@ -22,12 +22,18 @@ class ValidationReport:
     map_mismatch: int = 0
     orphan_reversals: int = 0
     reversals: int = 0
+    rolled_back_games: int = 0
+    rounds_outside_valid_games: int = 0
+    invalid_session_casts: int = 0
     mismatches: list[str] = field(default_factory=list)
 
     def merge_series(self, analysis: SeriesAnalysis, games: list[GameRow]) -> None:
         self.series += 1
         self.orphan_reversals += analysis.plan.orphan_reversals
         self.reversals += analysis.plan.reversals
+        self.rolled_back_games += len(analysis.plan.rolled_back_games)
+        self.rounds_outside_valid_games += analysis.rounds_outside_valid_games
+        self.invalid_session_casts += analysis.join.invalid_session
         self.rounds += len(analysis.rounds)
         self.rounds_complete += sum(r.complete for r in analysis.rounds)
         self.rounds_overtime += sum(r.overtime for r in analysis.rounds)
@@ -66,9 +72,10 @@ class ValidationReport:
             f"{self.games_score_match} / {self.games_in_feed}",
             f"rounds: {self.rounds} derived, {self.rounds_complete} complete "
             f"(with live start and winner), {self.rounds_overtime} overtime",
-            "complete rounds without one attacker and one defender: "
-            f"{self.rounds_bad_sides}",
+            f"complete rounds without one attacker and one defender: {self.rounds_bad_sides}",
             f"reversals: {self.reversals} matched, {self.orphan_reversals} orphan",
+            f"rolled-back games (reversed series starts): {self.rolled_back_games}",
+            f"rounds dropped, game not a valid session: {self.rounds_outside_valid_games}",
+            f"utility casts dropped, game not a valid session: {self.invalid_session_casts}",
             f"map name mismatches vs meta: {self.map_mismatch}",
         ]
-
