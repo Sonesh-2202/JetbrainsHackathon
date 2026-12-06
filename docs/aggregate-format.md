@@ -1,0 +1,60 @@
+# Aggregate format
+
+Written by `python -m pipeline.cli build` (or `make data`). The files hold binned counts, denominators and text only. No per-event rows and no per-player tracks.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `index.json` | Build version, cache key, the thresholds used, and one entry per team (name, mode, round and series counts). |
+| `maps.json` | Per map: bounds, the walkable silhouette (cell list on a 128 x 128 grid), bomb sites (`site-N`, with plant counts), and site-relative zone labels for a 24 x 24 grid. |
+| `teams/{team_id}.json` | Per team: coverage, then per map the utility, Operator and hold-position aggregates. |
+
+## Grids
+
+Each grid is a sparse list of `[cell, count]` pairs. The cell index is `row * grid_bins + col`, with `grid_bins` = 24 and row 0 at the bottom (v near 0). Positions are normalized to each map's bounds.
+
+## Keys
+
+Keys in a team file are `|`-separated.
+
+- `grids["side|agent|class|window"]`: cast positions.
+- `landing_estimate["side|agent|class|window"]`: estimated landing points. **Estimates**, not ground truth. See `landing_clipped` below.
+- `hold_grids["side|window"]`: where the Operator holder stood, sampled at events during the live round.
+
+`class` is `placeable`, `recon`, `smoke`, `flash`, `other` or `ultimate`. `window` is `pre-round`, `0-20s`, `20-40s` or `40s+`, measured from the live start of the round.
+
+## Utility rows
+
+`maps[map].utility` has one row per `(side, agent, class)`:
+
+- `rounds_available`: complete rounds that the team played on that side on that map. This is the denominator.
+- `rounds_with`: distinct rounds with at least one such cast.
+- `share`, `wilson`: `rounds_with / rounds_available` and its 95% Wilson interval.
+- `low_sample`: true when `rounds_available` is below `sample.low_sample_rounds` in `config/thresholds.yaml`.
+- `casts`: total casts in the row. `landing_estimates` and `landing_clipped` count the estimated landings and how many stopped at a wall or the map edge.
+
+`utility_by_class` has the same fields without the agent.
+
+## Operator
+
+`maps[map].operator[side]`:
+
+- `rounds`, `bought`, `buy_rate`, `wilson`, `low_sample`: a round counts as bought when a team member holds an Operator at the freezetime end (live start).
+- `handoffs_in_round`: pick-ups of an Operator by a player other than the last holder in the same round.
+- `handoffs_between_rounds`: the holder at the start of a round differs from the holder at the end of the previous round in the same game.
+- `holders`: `{player, agent, rounds}` for each player who held it.
+
+## Hold modes
+
+`maps[map].hold_mode[window]` counts defender hold samples that have a defended site, split into `forward` and `passive`. A sample is forward when its distance to the planted site centre is below `operator.forward_max_distance`. The denominator is the number of **samples** (event snapshots), not rounds. `samples`, `share_forward` and `wilson_forward` are included.
+
+## Coverage
+
+`teams[].coverage` contains: `series`, `games`, `rounds` (complete rounds counted once per round on the team's side), `casts`, `low_rate_casts` and its share with a Wilson interval (casts from 1 Hz movement samples), `patches`, and the earliest and latest game start dates.
+
+## Limits
+
+- Landing points use an assumed reach (`landing.reach_units` in `config/thresholds.yaml`). The feed has no landing data.
+- Positions are snapshots at events (median 1.6 s apart), so the silhouette and hold grids are occupancy estimates.
+- Site numbers come from plant counts (`site-1` is the busiest). They are not A/B/C labels.

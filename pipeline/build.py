@@ -1,0 +1,373 @@
+"""One-command aggregate build: pass 1 (maps), pass 2 (subject teams), merge, export.
+
+Every per-series result is cached under `cache/` (gitignored) so an interrupted or repeated build
+resumes. The export writes JSON to `out_dir` (default scratch/aggregates, gitignored until the
+organizers answer open question 2 about publishing binned data).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Iterable
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from pipeline.aggregate import (
+    CODE_VERSION,
+    artifact_digest,
+    cache_key,
+    merge_series,
+    process_series,
+)
+from pipeline.config import Thresholds
+from pipeline.index import GameRow, load_val_games
+from pipeline.io import feed_path
+from pipeline.mapdata import MapArtifacts, build_artifacts, save_artifacts, scan_series
+from pipeline.stats import is_low_sample, share, wilson_interval
+
+SELF_TEAMS = {"79": "Cloud9", "3429": "Cloud9 GC"}
+
+
+def _pass1_task(args: tuple[str, str, frozenset[str], int]) -> dict[str, Any]:
+    data_dir, series_id, valid_ids, bins = args
+    return scan_series(Path(data_dir), series_id, set(valid_ids), bins)
+
+
+def _pass2_task(args: tuple[Any, ...]) -> dict[str, Any]:
+    data_dir, series_id, classes, thresholds, artifacts, teams, valid_ids, game_info = args
+    return process_series(
+        Path(data_dir),
+        series_id,
+        classes,
+        thresholds,
+        artifacts,
+        teams,
+        valid_ids,
+        game_info,
+    )
+
+
+@dataclass
+class BuildReport:
+    series_pass1: int = 0
+    series_pass2: int = 0
+    cached_pass1: int = 0
+    cached_pass2: int = 0
+    seconds_pass1: float = 0.0
+    seconds_pass2: float = 0.0
+    teams: list[str] | None = None
+
+
+def _read_cache(path: Path) -> dict[str, Any] | None:
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return None
+
+
+def _write_cache(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _run(tasks: list[Any], fn: Any, workers: int) -> Iterable[Any]:
+    if workers <= 1:
+        for task in tasks:
+            yield fn(task)
+        return
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        yield from pool.map(fn, tasks, chunksize=2)
+
+
+def build(
+    data_dir: Path,
+    out_dir: Path,
+    cache_dir: Path,
+    teams: list[str],
+    thresholds: Thresholds,
+    classes: dict[str, str],
+    workers: int = 1,
+    log: Any = print,
+) -> BuildReport:
+    """Run both passes for the given subject team IDs and export JSON to `out_dir`."""
+    report = BuildReport(teams=teams)
+    games = load_val_games(data_dir)
+    valid_games = [g for g in games if g.session_valid]
+    valid_ids = frozenset(g.game_id for g in valid_games)
+    game_info = {g.game_id: (g.patch, g.started_at) for g in valid_games}
+    names = _team_names(games)
+    series_all = sorted(
+        {g.series_id for g in games if feed_path(data_dir, g.series_id).exists()}, key=int
+    )
+
+    # ---- pass 1: silhouettes and plants, all series ---------------------------------------
+    bins = thresholds.silhouette_bins
+    pass1_dir = cache_dir / f"pass1_bins{bins}"
+    scans: list[dict[str, Any]] = []
+    todo: list[str] = []
+    for sid in series_all:
+        cached = _read_cache(pass1_dir / f"{sid}.json")
+        if cached is None:
+            todo.append(sid)
+        else:
+            scans.append(cached)
+            report.cached_pass1 += 1
+    started = time.perf_counter()
+    tasks = [(str(data_dir), sid, valid_ids, bins) for sid in todo]
+    for sid, scan in zip(todo, _run(tasks, _pass1_task, workers), strict=True):
+        _write_cache(pass1_dir / f"{sid}.json", scan)
+        scans.append(scan)
+        report.series_pass1 += 1
+    report.seconds_pass1 = time.perf_counter() - started
+    log(
+        f"pass 1: {report.series_pass1} scanned, {report.cached_pass1} from cache, "
+        f"{report.seconds_pass1:.1f}s"
+    )
+
+    artifacts = build_artifacts(scans, thresholds)
+    save_artifacts(out_dir / "maps.json", artifacts, thresholds)
+    digest = artifact_digest(artifacts)
+
+    # ---- pass 2: subject teams --------------------------------------------------------------
+    subject = frozenset(teams)
+    team_series = sorted(
+        {g.series_id for g in valid_games if g.team1_id in subject or g.team2_id in subject},
+        key=int,
+    )
+    key = cache_key(thresholds, teams, digest)
+    pass2_dir = cache_dir / f"pass2_{key}"
+    partials: list[dict[str, Any]] = []
+    todo2: list[str] = []
+    for sid in team_series:
+        cached = _read_cache(pass2_dir / f"{sid}.json")
+        if cached is None:
+            todo2.append(sid)
+        else:
+            partials.append(cached)
+            report.cached_pass2 += 1
+    started = time.perf_counter()
+    tasks2 = [
+        (str(data_dir), sid, classes, thresholds, artifacts, subject, valid_ids, game_info)
+        for sid in todo2
+    ]
+    for sid, partial in zip(todo2, _run(tasks2, _pass2_task, workers), strict=True):
+        _write_cache(pass2_dir / f"{sid}.json", partial)
+        partials.append(partial)
+        report.series_pass2 += 1
+    report.seconds_pass2 = time.perf_counter() - started
+    log(
+        f"pass 2: {len(team_series)} series for {len(teams)} teams, "
+        f"{report.series_pass2} computed, {report.cached_pass2} from cache, "
+        f"{report.seconds_pass2:.1f}s"
+    )
+
+    merged = merge_series(partials)
+    export(out_dir, merged, artifacts, thresholds, names, teams, key)
+    return report
+
+
+def _team_names(games: list[GameRow]) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for g in games:
+        names.setdefault(g.team1_id, g.team1_name)
+        names.setdefault(g.team2_id, g.team2_name)
+    return names
+
+
+def _sparse(grid: dict[str, int]) -> list[list[int]]:
+    return sorted(([int(cell), n] for cell, n in grid.items()), key=lambda c: c[0])
+
+
+def export(
+    out_dir: Path,
+    merged: dict[str, Any],
+    artifacts: dict[str, MapArtifacts],
+    thresholds: Thresholds,
+    names: dict[str, str],
+    teams: list[str],
+    cache_key_value: str,
+) -> None:
+    """Write one JSON per team plus an index. Binned counts with denominators and Wilson bounds."""
+    teams_dir = out_dir / "teams"
+    teams_dir.mkdir(parents=True, exist_ok=True)
+    index: dict[str, Any] = {
+        "code_version": CODE_VERSION,
+        "cache_key": cache_key_value,
+        "thresholds": thresholds.__dict__,
+        "maps_file": "maps.json",
+        "teams": [],
+    }
+    for team in teams:
+        data = merged["teams"].get(team)
+        if data is None:
+            continue
+        payload = export_team(team, names.get(team, team), data, merged, thresholds)
+        path = teams_dir / f"{team}.json"
+        path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        index["teams"].append(
+            {
+                "team_id": team,
+                "name": payload["name"],
+                "mode": payload["mode"],
+                "file": f"teams/{team}.json",
+                "rounds": payload["coverage"]["rounds"],
+                "series": payload["coverage"]["series"],
+            }
+        )
+    (out_dir / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
+
+
+def export_team(
+    team: str,
+    name: str,
+    data: dict[str, Any],
+    merged: dict[str, Any],
+    thresholds: Thresholds,
+) -> dict[str, Any]:
+    """Shape one team's merged counts into the JSON the web app reads."""
+    z = thresholds.wilson_z
+    low_n = thresholds.low_sample_rounds
+    casts_total = data.get("casts_total", 0)
+    low_rate = data.get("low_rate_casts", 0)
+    low_lo, low_hi = wilson_interval(low_rate, casts_total, z)
+    maps: dict[str, Any] = {}
+
+    def map_block(map_name: str) -> dict[str, Any]:
+        return maps.setdefault(
+            map_name,
+            {
+                "rounds": {},
+                "utility": [],
+                "utility_by_class": [],
+                "grids": {},
+                "landing_estimate": {},
+                "operator": {},
+                "hold_grids": {},
+                "hold_mode": {},
+            },
+        )
+
+    for key, n in data["rounds"].items():
+        map_name, side = key.split("|")
+        map_block(map_name)["rounds"][side] = n
+
+    for key, n in data["casts"].items():
+        block = map_block(key.split("|")[0])
+        block["casts"] = block.get("casts", 0) + n
+
+    casts_by_base: dict[str, int] = {}
+    for key, n in data["casts"].items():
+        parts = key.split("|")
+        base = "|".join(parts[:4])
+        casts_by_base[base] = casts_by_base.get(base, 0) + n
+
+    for key, with_n in data["rounds_with"].items():
+        map_name, side, agent, cls = key.split("|")
+        available = data["rounds"].get(f"{map_name}|{side}", 0)
+        lo, hi = wilson_interval(with_n, available, z)
+        map_block(map_name)["utility"].append(
+            {
+                "side": side,
+                "agent": agent,
+                "class": cls,
+                "rounds_with": with_n,
+                "rounds_available": available,
+                "share": share(with_n, available),
+                "wilson": [round(lo, 4), round(hi, 4)],
+                "low_sample": is_low_sample(available, low_n),
+                "casts": casts_by_base.get(key, 0),
+                "landing_estimates": data["landing_total"].get(key, 0),
+                "landing_clipped": data["landing_clipped"].get(key, 0),
+            }
+        )
+    for key, with_n in data["rounds_with_class"].items():
+        map_name, side, cls = key.split("|")
+        available = data["rounds"].get(f"{map_name}|{side}", 0)
+        lo, hi = wilson_interval(with_n, available, z)
+        map_block(map_name)["utility_by_class"].append(
+            {
+                "side": side,
+                "class": cls,
+                "rounds_with": with_n,
+                "rounds_available": available,
+                "share": share(with_n, available),
+                "wilson": [round(lo, 4), round(hi, 4)],
+                "low_sample": is_low_sample(available, low_n),
+            }
+        )
+
+    for key, grid in data["grid"].items():
+        map_name, rest = key.split("|", 1)
+        map_block(map_name)["grids"][rest] = _sparse(grid)
+    for key, grid in data["landing"].items():
+        map_name, rest = key.split("|", 1)
+        map_block(map_name)["landing_estimate"][rest] = _sparse(grid)
+
+    for key, bought in data["op_bought"].items():
+        map_name, side = key.split("|")
+        rounds_n = data["rounds"].get(key, 0)
+        lo, hi = wilson_interval(bought, rounds_n, z)
+        holders = [
+            {"player": parts[2], "agent": parts[3], "rounds": n}
+            for k, n in data["op_holder"].items()
+            for parts in [k.split("|")]
+            if parts[0] == map_name and parts[1] == side
+        ]
+        map_block(map_name)["operator"].setdefault(side, {}).update(
+            {
+                "rounds": rounds_n,
+                "bought": bought,
+                "buy_rate": share(bought, rounds_n),
+                "wilson": [round(lo, 4), round(hi, 4)],
+                "low_sample": is_low_sample(rounds_n, low_n),
+                "handoffs_in_round": data["op_handoff_round"].get(key, 0),
+                "handoffs_between_rounds": data["op_handoff_between"].get(key, 0),
+                "holders": sorted(holders, key=lambda h: -h["rounds"]),
+            }
+        )
+    for key, grid in data["hold_grid"].items():
+        map_name, rest = key.split("|", 1)
+        map_block(map_name)["hold_grids"][rest] = _sparse(grid)
+    for key, n in data["hold_mode"].items():
+        map_name, window, mode = key.split("|")
+        block = map_block(map_name)["hold_mode"].setdefault(window, {"forward": 0, "passive": 0})
+        block[mode] = n
+    for block in maps.values():
+        for counts in block["hold_mode"].values():
+            total = counts["forward"] + counts["passive"]
+            lo, hi = wilson_interval(counts["forward"], total, z)
+            counts.update(
+                {
+                    "samples": total,
+                    "share_forward": share(counts["forward"], total),
+                    "wilson_forward": [round(lo, 4), round(hi, 4)],
+                    "low_sample": is_low_sample(total, low_n),
+                }
+            )
+
+    team_rounds = sum(data["rounds"].values())  # one count per round this team played
+    patches = sorted(p for p in data.get("patch_games", {}) if p)
+    return {
+        "team_id": team,
+        "name": name,
+        "mode": "self" if team in SELF_TEAMS else "opponent",
+        "coverage": {
+            "series": data.get("series", 0),
+            "games": len(data.get("games", {})),
+            "rounds": team_rounds,
+            "casts": casts_total,
+            "low_rate_casts": low_rate,
+            "low_rate_share": share(low_rate, casts_total),
+            "low_rate_wilson": [round(low_lo, 4), round(low_hi, 4)],
+            "patches": patches,
+            "started_min": data.get("started_min"),
+            "started_max": data.get("started_max"),
+            "note": "Rounds count each complete round once per team on its side. Low-rate casts "
+            "come from 1 Hz movement samples (VCT Americas 2025).",
+        },
+        "maps": maps,
+    }

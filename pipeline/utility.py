@@ -52,6 +52,8 @@ class Cast:
     v: float  # y normalized to the map bounds
     map_name: str | None
     frame_gap_ms: int | None  # spacing of the movement samples around the cast (1000 = 1 Hz)
+    view_x: float | None = None  # horizontal aim direction, unit length
+    view_y: float | None = None
 
 
 @dataclass
@@ -110,6 +112,17 @@ def _frame_gap_ms(row: dict[str, Any]) -> int | None:
     if not before or not after:
         return None
     return int(after["offset_ms"]) - int(before["offset_ms"])
+
+
+def _horizontal_view(interpolated: dict[str, Any]) -> tuple[float | None, float | None]:
+    view = interpolated.get("view") or {}
+    if "x" not in view or "y" not in view:
+        return None, None
+    vx, vy = float(view["x"]), float(view["y"])
+    length = (vx * vx + vy * vy) ** 0.5
+    if length == 0.0:
+        return None, None
+    return vx / length, vy / length
 
 
 def find_round(rounds: list[Round], at: datetime) -> Round | None:
@@ -173,6 +186,7 @@ def join_casts(
 
         interp = row["interpolated"]["position"]
         x, y = float(interp["x"]), float(interp["y"])
+        view_x, view_y = _horizontal_view(row["interpolated"])
         u, v = normalize(x, y, round_obj.bounds)
         slot = row.get("slot", "")
         kept.append(
@@ -193,6 +207,8 @@ def join_casts(
                 v=v,
                 map_name=round_obj.map_name,
                 frame_gap_ms=_frame_gap_ms(row),
+                view_x=view_x,
+                view_y=view_y,
             )
         )
     stats.kept = len(kept)

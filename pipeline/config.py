@@ -1,0 +1,64 @@
+"""Load tunable thresholds and assumptions from config/thresholds.yaml."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+THRESHOLDS_FILE = Path(__file__).resolve().parent.parent / "config" / "thresholds.yaml"
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    low_sample_rounds: int
+    wilson_z: float
+    window_edges: tuple[float, ...]
+    grid_bins: int
+    silhouette_bins: int
+    silhouette_min_count: int
+    site_cluster_radius: float
+    site_min_plants: int
+    site_band_near: float
+    site_band_mid: float
+    forward_max_distance: float
+    landing_reach_units: dict[str, float] = field(default_factory=dict)
+
+
+def _section(config: dict[str, Any], name: str) -> dict[str, Any]:
+    value = config.get(name)
+    if not isinstance(value, dict):
+        raise ValueError(f"thresholds.yaml: missing section {name!r}")
+    return value
+
+
+def parse_thresholds(config: dict[str, Any]) -> Thresholds:
+    sample = _section(config, "sample")
+    windows = _section(config, "time_windows")
+    geometry = _section(config, "geometry")
+    operator = _section(config, "operator")
+    landing = _section(config, "landing")
+    edges = tuple(float(e) for e in windows["window_edges"])
+    if list(edges) != sorted(edges) or len(edges) != 2:
+        raise ValueError("window_edges must be two ascending numbers, e.g. [20, 40]")
+    return Thresholds(
+        low_sample_rounds=int(sample["low_sample_rounds"]),
+        wilson_z=float(sample["wilson_z"]),
+        window_edges=edges,
+        grid_bins=int(geometry["grid_bins"]),
+        silhouette_bins=int(geometry["silhouette_bins"]),
+        silhouette_min_count=int(geometry["silhouette_min_count"]),
+        site_cluster_radius=float(geometry["site_cluster_radius"]),
+        site_min_plants=int(geometry["site_min_plants"]),
+        site_band_near=float(geometry["site_band_near"]),
+        site_band_mid=float(geometry["site_band_mid"]),
+        forward_max_distance=float(operator["forward_max_distance"]),
+        landing_reach_units={str(k): float(v) for k, v in landing["reach_units"].items()},
+    )
+
+
+def load_thresholds(path: Path = THRESHOLDS_FILE) -> Thresholds:
+    with path.open(encoding="utf-8") as f:
+        return parse_thresholds(yaml.safe_load(f) or {})

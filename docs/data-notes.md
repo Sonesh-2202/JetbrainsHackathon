@@ -53,6 +53,25 @@ These are rounds **against Cloud9**. For scouting, an opponent's full history ma
 - **Invalid sessions.** 98 VALORANT games in `meta/games.csv` have `session_valid = False`. All 98 have roster rows, so the missing-roster pattern does not explain them. In the 60-series sample, 289 rounds and 8,914 utility casts belong to invalid-session games. The join drops them, and the report counts them.
 - **Score check.** Rounds won by each team match `meta/games.csv` `team{1,2}_score` for every valid game in 60 sampled series (132 / 132), with reversals resolved first.
 
+## Phase 2 observations (2026-12-06, `pipeline/aggregate.py`, `pipeline/operator.py`, `pipeline/mapdata.py`)
+- **Agent of a cast.** The `player-used-ability` actor state has `game`, `id`, `name`, `side` and `teamId`, but no character. The agent comes from `character.id` on the player entry in any `seriesState` (partial or full). The pipeline takes the first value seen per player ID in each series. Every event with an in-game state lists 10 player positions (4,242 such events in series 2748743).
+- **Operator.** The item is `{"id": "operator", "quantity", "equipped", "stashed", "name", "statePath"}`. A holder has `quantity` 1. The inventory at `round-ended-freezetime` (full state in every case we checked) is the freezetime-end snapshot. In the 13 Cloud9 Lotus series, all 688 such events are full states with inventories.
+- **Plant position.** `player-completed-plantBomb` carries the planter's position at `actor.state.game.position`. The event is a full state.
+- **Bomb sites.** Plant points, normalized per map, cluster well at a radius of 0.20. At 0.05 Lotus splits into 14 clusters. The chosen radius and the sweep are in `docs/validation.md`. Site numbers follow plant counts, not letters.
+- **Team names** come from the first row of `meta/games.csv` where the ID appears. A team's name can change between events (ID 55796 is listed as "Equinox" here and as "SEN Otters" in the table above), so join on ID only.
+
+### Demo opponents (chosen 2026-12-06, from `meta/games.csv` valid games)
+Rule for VCT: teams that played Cloud9 at least 6 valid games, ranked by total valid rounds, top three. Rule for Game Changers: the Cloud9 GC opponent with the most total valid rounds.
+
+| Subject | Opponent | ID | Games vs subject | Total valid rounds |
+|---|---|---|---:|---:|
+| Cloud9 (self) | G2 Esports | 96 | 7 | 1,534 |
+| Cloud9 (self) | Sentinels | 1079 | 7 | 1,520 |
+| Cloud9 (self) | MIBR (1) | 81 | 6 | 1,187 |
+| Cloud9 GC (self) | FlyQuest Red | 52324 | 2 | 1,313 |
+
+Cloud9 (79) and Cloud9 GC (3429) are the self-scouting subjects. NRG meets the 6-game rule (8 games, 1,026 rounds) but falls outside the top three, so it is the next candidate if more VCT coverage is wanted. Open question 13 asks the human to confirm the selection.
+
 ## Reversals (`!` events)
 - Out of 3,340 reversal events in a sample of about 143 series, **every one** matches an earlier event with the same base type, `actor.id` and `target.id`, and the match is always the latest one or one step back. The depth-1 cases come from two reversals in the same envelope being emitted in forward order. Rule: a `!` event undoes the most recent un-reversed event with the same (base type, actor id, target id).
 - A reversal has its **own new event ID**. It doesn't reference the original's ID.

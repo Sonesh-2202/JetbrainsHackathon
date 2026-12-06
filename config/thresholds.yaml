@@ -1,0 +1,43 @@
+# Tunable thresholds and assumptions. Every value is shown in METHODOLOGY.md once written.
+
+sample:
+  # Badge and warning below this many rounds (spec default 8).
+  low_sample_rounds: 8
+  # z for 95% Wilson intervals.
+  wilson_z: 1.96
+
+time_windows:
+  # Round-time buckets in seconds from the live start (after freezetime). Buy-phase is < 0.
+  window_edges: [20, 40]
+
+geometry:
+  # Cells per axis for heatmaps and zones.
+  grid_bins: 24
+  # Cells per axis for the walkable-area silhouette.
+  silhouette_bins: 128
+  # A cell is walkable if at least this many position snapshots fell in it.
+  silhouette_min_count: 3
+  # Leader-clustering radius for bomb plants, in normalized map units (0-1). Chosen by a sweep
+  # over plant points from the full corpus (scratch sweep, summarized in docs/validation.md): at
+  # 0.05 Lotus splits into 14 clusters, at 0.15 and 0.20 it gives 3, and 0.20 gives 2 clusters on
+  # every map except Lotus and Haven (3). It is a judgment, so the human should check the labels.
+  site_cluster_radius: 0.20
+  # A plant cluster counts as a bomb site only with at least this many plants.
+  site_min_plants: 20
+  # Zone bands around a site center, in normalized map units.
+  site_band_near: 0.12
+  site_band_mid: 0.25
+
+operator:
+  # Defender hold sample is "forward" when its distance to the planted site center is below this
+  # (normalized map units), otherwise "passive". Only rounds with a plant have a defended site.
+  forward_max_distance: 0.20
+
+landing:
+  # ASSUMED reach in game units (1 unit = 1 cm) for thrown or fired utility. Not measured from the
+  # data; the feed has no landing points. Tune with care and label every landing as an estimate.
+  # Placeables are placed, not thrown, so they have no reach and their landing is the cast point.
+  reach_units:
+    smoke: 1000
+    flash: 1000
+    recon: 1500

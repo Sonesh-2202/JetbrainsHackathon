@@ -33,7 +33,10 @@ Python 3.14+ reads `.zst` with the standard library. Older versions install `zst
 .venv/bin/python -m pipeline.cli validate --sample 60          # rounds vs official per-game scores
 .venv/bin/python -m pipeline.cli heatmap --team 79 --map lotus # binned casts, written to scratch/
 .venv/bin/python -m pipeline.cli ability-check --sample 60     # writes docs/ability-class-check.md
+.venv/bin/python -m pipeline.cli build --workers 16            # aggregates for the demo teams (make data)
 ```
+
+The build writes JSON to `scratch/aggregates/` (gitignored). The format is in `docs/aggregate-format.md`. Caches live in `cache/`, so a rerun only re-exports.
 
 Command output is counts only. Files go to the gitignored `scratch/` folder, except the generated doc in `docs/`.
 

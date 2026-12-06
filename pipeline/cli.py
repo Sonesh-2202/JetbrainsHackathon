@@ -237,6 +237,42 @@ def cmd_heatmap(team_id: str, map_name: str, side: str | None, bins: int, out_na
     return 0
 
 
+DEMO_TEAMS = (
+    "79,3429,96,1079,81,52324"  # Cloud9, Cloud9 GC (self) and four opponents, see data-notes
+)
+
+
+def cmd_build(teams: list[str], out: str, cache: str, workers: int) -> int:
+    """Build the aggregates for the given team IDs. Output is binned counts and text only."""
+    from pipeline.build import build
+    from pipeline.config import load_thresholds
+
+    data_dir = resolve_data_dir()
+    out_dir = (PROJECT_ROOT / out) if not Path(out).is_absolute() else Path(out)
+    cache_dir = PROJECT_ROOT / cache
+    thresholds = load_thresholds()
+    classes = load_ability_classes()
+    report = build(
+        data_dir,
+        out_dir,
+        cache_dir,
+        teams,
+        thresholds,
+        classes,
+        workers=workers,
+    )
+    print(
+        f"wrote aggregates for {len(teams)} teams to {out_dir.relative_to(PROJECT_ROOT)}"
+        if out_dir.is_relative_to(PROJECT_ROOT)
+        else f"wrote aggregates to {out_dir}"
+    )
+    print(
+        f"series: pass 1 {report.series_pass1} computed + {report.cached_pass1} cached; "
+        f"pass 2 {report.series_pass2} computed + {report.cached_pass2} cached"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pipeline.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -248,6 +284,11 @@ def main(argv: list[str] | None = None) -> int:
     abc.add_argument("--sample", type=int, default=60)
     val = sub.add_parser("validate", help="round/score check on a sample of series")
     val.add_argument("--sample", type=int, default=10)
+    build = sub.add_parser("build", help="build aggregate JSON for teams (resumable)")
+    build.add_argument("--teams", default=DEMO_TEAMS, help="comma-separated team IDs")
+    build.add_argument("--out", default="scratch/aggregates")
+    build.add_argument("--cache", default="cache")
+    build.add_argument("--workers", type=int, default=8)
     heat = sub.add_parser("heatmap", help="binned cast positions for one team on one map")
     heat.add_argument("--team", required=True, help="numeric team ID, e.g. 79 for Cloud9")
     heat.add_argument("--map", required=True, dest="map_name")
@@ -259,6 +300,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_smoke(args.series_id)
     if args.command == "rounds":
         return cmd_rounds(args.series_id)
+    if args.command == "build":
+        return cmd_build(
+            [x for x in args.teams.split(",") if x], args.out, args.cache, args.workers
+        )
     if args.command == "ability-check":
         return cmd_ability_check(args.sample)
     if args.command == "validate":

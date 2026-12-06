@@ -19,6 +19,10 @@ class GameRow:
     team2_score: int
     winner_team_id: str | None
     session_valid: bool
+    patch: str = ""
+    started_at: str = ""
+    team1_name: str = ""
+    team2_name: str = ""
 
 
 def load_val_games(data_dir: Path) -> list[GameRow]:
@@ -40,6 +44,10 @@ def load_val_games(data_dir: Path) -> list[GameRow]:
                     team2_score=int(raw["team2_score"] or 0),
                     winner_team_id=raw["winner_team_id"] or None,
                     session_valid=raw["session_valid"] == "True",
+                    patch=raw.get("patch", ""),
+                    started_at=raw.get("started_at", ""),
+                    team1_name=raw["team1_name"],
+                    team2_name=raw["team2_name"],
                 )
             )
     return rows

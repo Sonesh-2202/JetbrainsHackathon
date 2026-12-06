@@ -77,3 +77,35 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 **Declined earlier:** making the project look as if it was built in PyCharm. Nothing here was changed to suggest that.
 
 **Human changes:** none in this session. Needed from the human: the screenshot decision (Q10), review of the two borderline placeable slugs (Q11), and the open `[H]` admin items in `CHECKLIST_README.md`.
+
+## 2026-12-06 · Phase 2 aggregates · Kiro (IDE agent)
+
+**Prompt (human):** "Discord, Devpost and Junie are useless, ignore them. I have mailed the organizers. Work on the next phase." Then the resume protocol: read AGENTS.md, the checklist and data-notes, do the next unchecked task, then test, leak-check, update the checklist, log and commit.
+
+**Result:**
+- Found a gap in my own earlier report. I had called Phase 1 complete, but the build spec's Phase 1 items on landing estimates, walkable silhouettes, bomb sites and a map plot were not done. I built them first, as Phase 2 prerequisites.
+- Pass 1 (`pipeline/mapdata.py`): counts player-position snapshots per map to derive the walkable silhouette, and clusters plant positions into sites. It scanned all 856 series in 315 s with 16 workers.
+- Pass 2 (`pipeline/aggregate.py`): per-series utility casts with their agent, landing estimates clipped to the silhouette (labelled as estimates), Operator buys, handoffs and holders, hold positions by time window, and forward/passive labels. The independent merge sums counts because each round belongs to one series.
+- `pipeline/build.py` and `make data`: cached and resumable, with JSON export to `scratch/aggregates/` (2.8 MB in total, gitignored until the organizers answer open question 2).
+- Tests: 59 pass. Lint and format are clean. The leak check prints nothing.
+- Independent check (`scripts/verify_aggregates.py`): 8 of 8 Cloud9 Lotus values agree with a separate code path. Coverage round totals equal the `games.csv` score sums for all six teams.
+
+**Mistakes the AI made, and how they were caught:**
+- Last session's Phase 1 close-out skipped the silhouette, site and landing items. Caught when I checked the build spec against the checklist.
+- The first full build failed at once: the game index had no team names. Caught by the traceback.
+- I launched a background build, then changed the export code. The run used the old export. Caught by checking the log; a cached re-export fixed it.
+- My first coverage code wrote placeholder values (series 0, games None) and halved the round total. Caught in review before the run.
+- The default site clustering radius (0.05) gave 14 "sites" on Lotus. Caught by the plot. I swept the radius, chose 0.20 on a stability argument, and flagged it for human review.
+- My first verifier had no valid-game filter and read a key the export never wrote. Caught in review, then rewritten.
+- In `docs/validation.md` I invented a denominator for one Wilson row, misstated a plant range and an open-question number, and claimed an attacker spawn location I had not checked. Caught by re-reading the logs. Corrected.
+- I misread file sizes that use Indian digit grouping (`5,15,461` is about 0.5 MB, not 5 MB). Caught by summing the bytes.
+- PowerShell escaping ate backticks in two edits, and one Makefile edit silently did not apply. Caught by checking match counts and re-reading the file.
+
+**Limits I want stated plainly:**
+- The verifier reads the same Operator inventory snapshot as the pipeline. Agreement shows the code is consistent, not that the snapshot is right.
+- Cloud9's Operator rate on Lotus (4 of 289 rounds) is low. The data shows it, but I have not explained why.
+- The site labels and the landing reach values are judgments. Both are open questions for the human.
+
+**Declined earlier:** making the project look as if it were built in PyCharm. Nothing was changed to suggest that.
+
+**Human changes:** none in this session. Needed from the human: confirm the demo opponents and the site labelling (open question 13), review the assumed landing reach (open question 14), and the organizers' answer on publishing binned data (open question 2).
