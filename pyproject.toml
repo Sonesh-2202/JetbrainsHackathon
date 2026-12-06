@@ -1,0 +1,28 @@
+[project]
+name = "skyline-scout"
+version = "0.1.0"
+description = "Visual VALORANT scouting tool for Cloud9 coaches (Cloud9 x JetBrains Sky's The Limit Hackathon 2026)"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "pyyaml>=6",
+    "numpy>=2",
+    # Python < 3.14 has no compression.zstd in the standard library.
+    "zstandard>=0.22; python_version < '3.14'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.setuptools]
+packages = ["pipeline"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

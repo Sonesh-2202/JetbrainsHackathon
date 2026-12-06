@@ -1,0 +1,38 @@
+# Sky's The Limit 2026 hackathon data: licensed, must not be committed
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.parquet
+*.sqlite
+*.duckdb
+cache/
+.venv/
+node_modules/
+.idea/workspace.xml
+.idea/dataSources.local.xml
+.idea/shelf/
+
+# Copies of the data repo's index/meta tables (derived data, never commit)
+series.csv
+tournaments.csv
+teams.csv
+players.csv
+characters.csv
+games.csv
+rosters.csv
+
+# Local scratch output from exploration scripts (may contain raw values)
+scratch/
+
+# Python / tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# OS
+.DS_Store
+Thumbs.db
