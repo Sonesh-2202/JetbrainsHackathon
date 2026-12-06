@@ -1,0 +1,50 @@
+# Ability classes for utility analysis.
+#
+# PROPOSED: derived from the ability slugs in docs/data-notes.md. The data gives slugs, agents
+# and slots, but not ability behavior, so these classes need human review, and each placeable
+# class needs a data check (casts cluster at the same spots across rounds, mostly in freezetime).
+#
+# Slots: ULTIMATE casts are always class `ultimate` in code, whatever this file says.
+# Any slug not listed here is class `other` (damage, movement, and abilities still to decide).
+# Agents with no decided classes yet: veto, iso, waylay.
+classes:
+  placeable:
+    - trapwire        # cypher
+    - cyber-cage      # cypher
+    - spycam          # cypher
+    - alarmbot        # killjoy
+    - turret          # killjoy
+    - nanoswarm       # killjoy
+    - trademark       # chamber
+    - razorvine       # vyse
+    - shear           # vyse
+    - arc-rose        # vyse
+    - sonic-sensor    # deadlock
+    - barrier-mesh    # deadlock
+    - barrier-orb     # sage
+  recon:
+    - recon-bolt      # sova
+    - owl-drone       # sova
+    - haunt           # fade
+    - prowler         # fade
+    - trailblazer     # skye
+    - zero-point      # kay/o
+    - stealth-drone   # tejo
+    - wingman         # gekko
+  smoke:
+    - dark-cover      # omen
+    - sky-smoke       # brimstone
+    - nebula-dissipate # astra
+    - toxic-screen    # viper
+    - poison-cloud    # viper
+    - cove            # harbor
+    - high-tide       # harbor
+    - ruse            # clove
+    - cloudburst      # jett
+  flash:
+    - flashpoint      # breach
+    - flash-drive     # kay/o
+    - guiding-light   # skye
+    - curveball       # phoenix
+    - blindside       # yoru
+    - leer            # reyna

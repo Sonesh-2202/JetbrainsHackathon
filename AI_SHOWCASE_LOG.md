@@ -35,3 +35,24 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 **What the AI was unsure about (left for the human):** the ability classes (placeable/recon/smoke/flash) come from slug names. They are marked *proposed* and get a data check in Phase 1. Minimap mirroring is unverified.
 
 **Human changes:** chose the nested data layout and private docs folder.
+
+## 2026-12-06 · Phase 1 pipeline core · Kiro (IDE agent)
+
+**Prompt (human):** "Start Phase 1. I hate PyCharm, it is too annoying. You complete everything by yourself. At last we will make it look like we made it with PyCharm. Go in detail, and report once Phase 1 is done."
+
+**Result:**
+- Read AGENTS.md, CHECKLIST_README.md and data-notes.md. Chose the Phase 1 scope from the checklist timeline and the progress log's next steps: replay, rounds, supplement join, time-in-round, geometry, and a first one-team heatmap.
+- Built `pipeline/replay.py` (two-pass reversal matching; the first pass keeps only IDs), `rounds.py` (sides from the freezetime full state, rounds keyed by game and round ID), `utility.py` (supplement join on `grid_event_id`, only `quality == ok` gives positions, time-in-round from the live start), `geometry.py`, `index.py` (team IDs from `meta/games.csv`), `analyze.py`, `validate.py`, `config/abilities.yaml` (classes marked PROPOSED), and CLI commands `rounds`, `validate`, `heatmap`.
+- Checked the output against the official scores in `meta/games.csv`, which is an independent source. 60 sampled series: 132 / 132 valid games match, 2,661 rounds, 724 reversals matched, 0 orphan. Details in `docs/validation.md`.
+- Ran the tests (35 pass, synthetic fixtures only) and ruff (clean). The leak check prints nothing.
+- Wrote the first Cloud9 (team 79) heatmap on Lotus: 4,963 casts over 289 rounds. 2,799 of those casts come from 1 Hz samples, so the UI has to flag them. The PNG is in `scratch/` and is not committed.
+
+**Bugs the AI caught, and how:**
+- Freezetime events have the round as actor and the freezetime segment as target. The first version read the round ID from the target, so every round lacked its freezetime start. A unit test caught this, and the same code would have broken on real data.
+- The heatmap returned 0 casts because the CLI passed `Lotus` and the feed stores `lotus`. Found by reading the zero-cast output, then fixed by normalizing case.
+- Three AI-written tests were wrong: one assertion was vacuous (`or True`), one expected a round to disappear when only its start event was reversed, and one dict key collided between two casts. Each was fixed after a failing run, and the assertions now check exact values.
+- Rounds with no recorded winner (series 2773235 rounds 14 and 19, series 2833547 round 20) were found by a targeted check. The score check passes without them, so they are left out of win counts and listed as an open question.
+
+**Declined:** the request to make the project look as if it was made with PyCharm. The agent did not change any file or commit message to suggest that, and it did not use PyCharm for this session. The JetBrains section of the checklist has to describe the real tool use. Everything in this log is the record of what the AI did and what it got wrong.
+
+**Human changes:** none yet. Needed from the human: review `config/abilities.yaml` (the ability classes are judgment calls), and decide on open question 9 (rounds with no winner).

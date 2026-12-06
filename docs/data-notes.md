@@ -43,6 +43,14 @@ These are rounds **against Cloud9**. For scouting, an opponent's full history ma
 - Live phase: the median time from `round-ended-freezetime` to `game-ended-round` is 82.5 s and the max is 149.8 s.
 - **Ability casts also happen during freezetime**: 794 of 3,913 casts in series 2748765. These are mostly setup utility, so the pipeline must keep buy-phase casts and give them time-in-round < 0 or a "pre-round" bucket.
 
+## Phase 1 observations (2026-12-06, `pipeline/rounds.py`, `pipeline/utility.py`)
+- **Round IDs repeat across games.** `round-N` is only unique within a game, so rounds are keyed by (game ID, round ID).
+- **Freezetime events swap actor and target.** `round-started-freezetime` and `round-ended-freezetime` have the round as **actor** and the `freezetime-1` segment as **target**. Other round events have the round as target.
+- **Map names are lowercase** in both the feed and `meta/games.csv` (for example `lotus`, `haven`).
+- **Rounds without a winner.** Some rounds have a live start and a `game-ended-round`, but no `team-won-round`. In series 2773235 (game `4cff9fca`), rounds 14 and 19 show this. Round 14 ends at the same instant as its freezetime, so it may be a restarted round. The score check still passes with these rounds excluded from win counts. Series 2833547 round 20 shows the same pattern. The pipeline keeps them as incomplete rounds.
+- **Ability casts carry team and side** in `player-used-ability` → `actor.state` (`teamId`, `side`). The team ID is what the supplement join uses.
+- **Score check.** Rounds won by each team match `meta/games.csv` `team{1,2}_score` for every valid game in 60 sampled series (132 / 132), with reversals resolved first.
+
 ## Reversals (`!` events)
 - Out of 3,340 reversal events in a sample of about 143 series, **every one** matches an earlier event with the same base type, `actor.id` and `target.id`, and the match is always the latest one or one step back. The depth-1 cases come from two reversals in the same envelope being emitted in forward order. Rule: a `!` event undoes the most recent un-reversed event with the same (base type, actor id, target id).
 - A reversal has its **own new event ID**. It doesn't reference the original's ID.
