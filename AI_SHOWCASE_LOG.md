@@ -15,3 +15,23 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - **Paused before streaming any licensed data.** AGENTS.md rule 10 requires the human to confirm that training/retention opt-out is on for the AI tool first.
 
 **Human changes:** none yet.
+
+## 2026-12-06 · Phase 0 exploration · Kiro (IDE agent)
+
+**Prompt (human):** "Explore the data… keep the data in the project folder, sparse it and remove lol… move the agent prompts and reference docs to docs_user and gitignore them… push once the first phase is done."
+
+**Result:**
+- Recorded the human's opt-out confirmation in the private agent rules, so the agent won't ask again for this tool.
+- Made the data checkout sparse, keeping `val`, `val-ability-supplements` and `meta`. Moved the reference docs to a gitignored `docs_user/`. They had already been committed in the first local commit, so the agent removed them from the unpushed history with `git filter-branch` before any push. It also added `docs_user/` to the leak check so they can't be pushed by accident.
+- Wrote count-only exploration scripts (`scripts/explore/`) and ran them across 76 series in parallel (19 s). Findings that change the design:
+  - **There is no movement stream.** Positions come only as snapshots on events, refreshed every 1.6 s at the median. Operator "hold position" analysis has to be built on these snapshots.
+  - **The side column in `meta/games.csv` is the final side**, not the starting one. Using it would have mislabeled half of all rounds. The agent caught this by comparing round-by-round segment sides in a 40-round overtime game.
+  - **The `!` reversals carry new IDs.** A LIFO rule on (type, actor, target) matched all 3,340 reversals in the sample.
+  - About 20% of ability casts happen in the buy phase.
+  - The supplement has an undocumented `PASSIVE` slot (Astra stars).
+  - Cloud9's own VCT data is all 1 Hz.
+- Visual check: cast density and plant clusters plotted in the `map.bounds` frame for 3 maps. 0 of 25,950 casts fall outside bounds.
+
+**What the AI was unsure about (left for the human):** the ability classes (placeable/recon/smoke/flash) come from slug names. They are marked *proposed* and get a data check in Phase 1. Minimap mirroring is unverified.
+
+**Human changes:** chose the nested data layout and private docs folder.

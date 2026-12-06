@@ -13,6 +13,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+# Only for throwaway visual checks written to the gitignored scratch/ folder.
+explore = ["matplotlib>=3.8"]
 
 [tool.setuptools]
 packages = ["pipeline"]
@@ -23,6 +25,8 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# One-off exploration scripts (print aggregate counts only); not shipped pipeline code.
+extend-exclude = ["scripts/explore"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
