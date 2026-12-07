@@ -1,10 +1,28 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { navigate, setQuery, type Route } from "../router";
 import { fmtInt, dateRange } from "../lib/format";
 import type { TeamFile } from "../lib/data";
 import { SIDE_LABEL, type WindowFilter } from "../lib/selectors";
+import { setSound, soundOn } from "../lib/sound";
 import { ShortcutOverlay } from "./ShortcutOverlay";
 import styles from "./Shell.module.css";
+
+function SoundToggle() {
+  const [on, setOn] = useState(soundOn);
+  return (
+    <button
+      type="button"
+      className={`mono ${styles.help}`}
+      aria-pressed={on}
+      onClick={() => {
+        setSound(!on);
+        setOn(!on);
+      }}
+    >
+      Sound {on ? "on" : "off"}
+    </button>
+  );
+}
 
 export type Module = "scout" | "utility" | "operator" | "mirror" | "method";
 
@@ -52,6 +70,7 @@ export function Shell({ module, teamId, map, team, side, mirror = false, route, 
           ) : null}
         </nav>
         <div className={styles.coverage}>
+          <SoundToggle />
           {team ? (
             <span className="mono">
               {team.coverage.series} series · {fmtInt(team.coverage.rounds)} rounds ·{" "}

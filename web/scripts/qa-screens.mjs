@@ -25,6 +25,7 @@ const routes = [
   ["print", "#/print/52324", 600],
   ["styleguide", "#/styleguide", 600],
   ["credits", "#/credits", 600],
+  ["briefing", "#/app/52324/briefing", 800],
 ];
 
 mkdirSync(outDir, { recursive: true });

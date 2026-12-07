@@ -10,16 +10,18 @@ const ScoutSelect = lazy(() => import("./views/ScoutSelect"));
 const UtilityView = lazy(() => import("./views/UtilityView"));
 const OperatorView = lazy(() => import("./views/OperatorView"));
 const MethodView = lazy(() => import("./views/MethodView"));
+const BriefingView = lazy(() => import("./views/BriefingView"));
 const PrintView = lazy(() => import("./views/PrintView"));
 const StyleguideView = lazy(() => import("./views/StyleguideView"));
 const CreditsView = lazy(() => import("./views/CreditsView"));
 const LandingView = lazy(() => import("./views/LandingView"));
 
-export const SELF_TEAMS = ["79", "3429"];
+import { SELF_TEAMS } from "./lib/teams";
 
 type Screen =
   | { kind: "landing" }
   | { kind: "scout" }
+  | { kind: "briefing"; team: string }
   | { kind: "utility"; team: string; map: string }
   | { kind: "operator"; team: string; map: string }
   | { kind: "mirror"; team: string; map: string | null }
@@ -35,6 +37,9 @@ export function resolve(route: Route): Screen {
   if (p[0] === "app" && p.length === 1) return { kind: "scout" };
   if (p[0] === "app" && p[1] === "mirror" && p.length === 3) {
     return { kind: "mirror", team: p[2], map: route.query.get("map") };
+  }
+  if (p[0] === "app" && p.length === 3 && p[2] === "briefing") {
+    return { kind: "briefing", team: p[1] };
   }
   if (p[0] === "app" && p.length === 4 && (p[3] === "utility" || p[3] === "operator")) {
     return { kind: p[3], team: p[1], map: p[2] };
@@ -116,6 +121,15 @@ export default function App() {
       </Suspense>
     );
   }
+  if (screen.kind === "briefing") {
+    return (
+      <Shell module={null} teamId={screen.team} map={null} team={null} side={null} route={route}>
+        <Suspense fallback={<Loading />}>
+          <BriefingView teamId={screen.team} />
+        </Suspense>
+      </Shell>
+    );
+  }
   if (screen.kind === "print") {
     return (
       <Suspense fallback={<Loading />}>
@@ -147,6 +161,7 @@ export default function App() {
       ? screen.kind
       : null;
   const teamId = screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror" ? screen.team : null;
+  // The briefing screen returns above. This keeps the screen union exhaustive for the code below.
   const mapName = screen.kind === "utility" || screen.kind === "operator" ? screen.map : null;
 
   let body;

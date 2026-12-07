@@ -1,31 +1,35 @@
 # Self-scoring rubric (FRONTEND_FINAL_PROMPT.md section 12)
 
-Scored 2026-12-06 at the end of front-end phase 3. Scale: 1 is missing, 5 is the target. The brief asks for at least 4 on every row before shipping. Each score cites the evidence. Where the evidence does not show a 4, the row says so and is not rounded up.
+Re-scored after the second front-end pass (landing rebuilt, insights and briefing added, colour-blind ramp,
+sound option, Lighthouse run). Scale: 1 is missing, 5 is the target. The brief asks for at least 4 on every row.
+Rows below 4 are not met and are not rounded up.
 
 | Dimension | Score | Evidence | What keeps it below 5 |
 |---|---|---|---|
-| Genre fluency | 4 | Condensed caps display type, ink and bone palette, one hot signal colour, 12 px notch panel, corner brackets on the active view. Reads as a broadcast or briefing board. No Riot asset, font or exact brand hex (`npm run contrast`, no matches). | Not compared side by side with the references. The references were read as text, not seen (docs/design/references.md). |
-| Typography | 4 | Big Shoulders Display 900 for display, Schibsted Grotesk for text, JetBrains Mono for numbers with tabular figures. Fonts self-hosted, OFL-1.1. Scale in `global.css`. | Archivo is still loaded on the style guide only. Big Shoulders vs Archivo was judged from one render (DESIGN.md section 2). |
-| Colour | 4 | OKLCH tokens in `palette.ts`. Every text role passes AA on both ink surfaces (`npm run contrast`). One accent (signal) and one team colour (sky). No purple, no gradient text. | The colour-blind ramp (cividis-like) is not built. The Ember and Glacier ramps are not tested for colour-blind safety. |
-| Product proof | 5 | Every number comes from the export with its denominator. Utility map, operator watch, mirror and method show the same counts. Browser checks compared live numerals with the export (`scripts/verify-web.mjs`, 12 of 12 pass). | Per-map 1 Hz counts now exist, but the Method page validation table is the only check of 1 Hz versus 5 Hz placement. |
-| Motion | 3 | Landing: boot sequence (skippable, skipped under reduced motion), pinned round replay (ScrollTrigger scrub, 140 percent), Lenis plus GSAP ticker, reticle hover, schematic that draws on scroll. Reduced-motion branch shows the final state with window buttons (verified). | The pinned replay and schematic were not reviewed in a browser by eye. The check covered console errors, LCP and CLS only. Scores 4 once a person has watched the pin and the draw at 390 and 1280. |
-| Layout | 4 | 12 column grid on the landing, 200 px rail and a split utility layout at 1280, collapse at 900 px, no horizontal overflow at 390, 768, 1280 or 1920 px (44 route and width combinations). | Screenshots are checked by file and by text, not by eye, for the landing page. |
-| Copy | 4 | Plain, coach-first wording. Headline "Where they set up. How sure we are." Banned-word search clean (see checklist section 13). Number formats follow the brief (`0:24`, `14 / 18`). | Some labels are long mono strings (for example the Method page limits). |
-| Craft | 4 | Every component has loading, empty and error states (`States.tsx`). Focus ring on `:focus-visible`. Print stylesheet for the one-page report. Keyboard shortcuts with a help overlay. Hit marker on show-on-map. | Sound is not built (stretch, default off). Hover and focus states for every component were not screenshotted. |
-| Accessibility and performance | 4 | axe-core (WCAG 2 A, AA, 2.1 AA): zero serious or critical violations on all 44 route and width combinations (`scripts/qa-screens.mjs`). Landing LCP and CLS measured in Edge: LCP 492 ms, CLS 0.09 (`scripts/verify-web.mjs`). | Lighthouse has not been run, so the brief's Lighthouse gates (Performance 85, Accessibility 95, Best Practices 95) are not verified. Edge timings are not Lighthouse scores. The landing CLS is close to the 0.1 limit. |
-| Honesty | 5 | Estimates carry an ESTIMATE tag and the assumed reach. 1 Hz share is a chip on every evidence meter and a hatched segment, and the toggle recomputes the numerals from the `excl_1hz` subset. Low-sample warnings are text, not hover. Orientation and site numbering are footnoted. Counter-play is not shown because Phase 4 is not built. | The Method page states the 1 Hz split per team, not per map, in the table. |
+| Genre fluency | 4 | Condensed caps, ink and bone palette, one signal colour, 12 px notch panels, corner brackets on the active view, pinned broadcast-style replay. No Riot asset, font or exact brand hex (`npm run contrast`). | References were read as text, not seen side by side (docs/design/references.md). |
+| Typography | 4 | Big Shoulders Display 900 for display, Schibsted Grotesk for text, JetBrains Mono for numbers. Self-hosted, OFL-1.1. Archivo removed from the bundle. Headline line split with SplitText. | Display face chosen from one render, and not checked at 20 to 24 px labels. |
+| Colour | 4 | OKLCH tokens (`palette.ts`). Every text role passes AA on both ink surfaces. Colour-blind ramp (cividis-like, ten approximate stops) as a toggle on the utility view. | The cividis stops are approximate and should be checked against the published table. |
+| Product proof | 5 | Every number comes from the export with its denominator, interval and low-sample line. Insights carry their count, denominator and source key. Browser checks match numerals to the export (`scripts/verify-web.mjs`, 12 of 12). | Phase 4 insights are checked against the export, not against raw events (see checklist section 4). |
+| Motion | 3 | Pinned replay verified in the DOM: the section stays pinned and the active window moves buy phase, 0 to 20 s, 20 to 40 s, 40 s and later (`scripts/check-pin.mjs`). Headline line reveal, schematic draw, reticle hover, boot sweep skipped under reduced motion. | Motion has been checked by DOM and by two still frames, not reviewed in motion by a person. |
+| Layout | 4 | Hero, pinned replay, operator and evidence panels, mirror band, schematic, footer. No horizontal overflow at 390, 768, 1280 or 1920 px in 48 route and width runs (`scripts/qa-screens.mjs`). Hero height fixed to stop layout shift. | Long mono strings in some tables are dense. No 1280 by 720 pass. |
+| Copy | 4 | Plain, coach-first. Headline "Where they set up. How sure we are." Banned-word search clean. Number formats follow the brief. Insight wording states the sample. | Some Method and Briefing text is long for a mono face. |
+| Craft | 4 | Loading, empty and error states (`States.tsx`) reserve the same space as the loaded page. Focus rings. Keyboard shortcuts with a help overlay. Hit marker and optional tick sound (off by default). Print stylesheet. | Hover and focus on every component not screenshotted. |
+| Accessibility and performance | 3 | axe-core: zero serious or critical violations across 48 runs. Lighthouse, desktop: performance 97, accessibility 98, best practices 100, LCP 1.0 s, CLS 0.07. Lighthouse, mobile: performance 85, accessibility 98, best practices 100, **LCP 4.0 s (fails the 2.5 s gate)**, CLS 0.096. | Mobile LCP is data-bound: the landing fetches about 550 KB of uncompressed JSON (team, maps, mirror team) before the hero canvas paints. Fix: split map geometry so the landing loads only Haven, and serve compressed JSON. Not done. |
+| Honesty | 5 | Estimates carry an ESTIMATE tag and the assumed reach. Every evidence meter shows the 1 Hz chip and hatch. The Exclude 1 Hz toggle recomputes n and the interval. Low-sample insights are flagged and ranked last. Options state why they may not hold. Counter-play is shown as options to test, not as a guarantee. | Style guide still shows labelled fixture numbers (SAMPLE DATA) until submission. |
 
 ## Gate results
 
-- Impeccable detector (`npx impeccable@4.13.2 detect`): source scan exit 0. Rendered routes: exit 0 on all eight routes, with no counted anti-patterns. Advisories remain. The repeating stripes are the 1 Hz hatch and are kept on purpose, because they encode data and the chip and text label carry the same meaning. Stragglers are short wrapped lines, left as advisories.
-- axe-core: zero serious or critical violations on every route at 390, 768, 1280 and 1920 px.
-- Production build: `npm run build` passes. Unit tests: `npm test` 8 of 8 (Wilson checks against the export, selector checks on real data, identity of 1 Hz subsets).
-- Browser behaviour: `scripts/verify-web.mjs` 12 of 12.
-- Screenshots: saved under `scratch/design/qa/` (gitignored). They are not in `docs/design/qa/` yet, because they show binned aggregates and open question 2 is unanswered.
+- Lighthouse (Edge, simulated throttling): as in the Accessibility row. Mobile LCP fails the gate.
+- Impeccable detector (`npx impeccable@4.13.2 detect`): source exit 0. Rendered routes: landing exit 0 with one advisory (repeating stripes, the 1 Hz hatch, kept on purpose). Briefing exit 0 after the side-stripe accent was removed. Utility exit 0 with advisories.
+- axe-core: zero serious or critical violations on 48 of 48 route and width runs.
+- Browser behaviour: 12 of 12 (`scripts/verify-web.mjs`), including landing CLS 0.069 and LCP 348 ms in Edge.
+- Unit tests: 11 of 11 (Wilson checks against the export, selector identities on real data, insight engine checks).
+- Screenshots: `scratch/design/qa` (gitignored) until open question 2 is answered.
 
-## Not yet done
+## Not done
 
-- Lighthouse run (performance, accessibility, best practices, CLS, LCP at mobile emulation).
-- Eye review of the landing motion at 390 and 1280.
-- Colour-blind ramp.
-- Reduced-motion check on the app shell (landing only is verified).
+- Mobile LCP under 2.5 s (see Accessibility row).
+- Full eye review of the landing motion by a person. DOM-level and still-frame checks only.
+- Insights and anti-strat checked against raw events. Checked against the export only.
+- Style guide fixture numbers removed (labelled SAMPLE DATA, to remove before submission).
+- A 1280 by 720 pass.

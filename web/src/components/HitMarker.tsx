@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { tick } from "../lib/sound";
 import styles from "./HitMarker.module.css";
 
 interface HitMarkerProps {
@@ -15,6 +16,7 @@ export function HitMarker({ trigger, children }: HitMarkerProps) {
       return undefined;
     }
     setFlash(true);
+    tick();
     const t = window.setTimeout(() => setFlash(false), 180);
     return () => window.clearTimeout(t);
   }, [trigger]);

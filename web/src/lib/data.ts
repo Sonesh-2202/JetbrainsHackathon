@@ -118,6 +118,8 @@ export interface MapGeo {
   sites: Site[];
   snapshots: number;
   plants: number;
+  /** Site-relative zone labels on the 24 x 24 grid ("site-2 near", "site-2 mid", or empty). */
+  zones?: { grid_bins: number; labels: string[] };
 }
 
 export type MapsFile = Record<string, MapGeo>;

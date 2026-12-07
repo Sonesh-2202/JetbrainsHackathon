@@ -1,6 +1,6 @@
-import { rampAt, rgbaCss } from "../lib/color";
-import { EMBER_RAMP, GLACIER_RAMP } from "../lib/palette";
+import { rgbaCss } from "../lib/color";
 import { fmtInt } from "../lib/format";
+import { rampColour, type RampVariant } from "../lib/ramps";
 import type { Scale } from "./Heatmap";
 import styles from "./ScaleLegend.module.css";
 
@@ -10,13 +10,12 @@ interface ScaleLegendProps {
   total: number;
   cellsUsed: number;
   bin: { width: number; height: number };
-  variant?: "ember" | "glacier";
+  variant?: RampVariant;
 }
 
 /** Legend with the scale name, the hottest cell's real count, and the bin size in metres. */
 export function ScaleLegend({ scale, hottest, total, cellsUsed, bin, variant = "ember" }: ScaleLegendProps) {
-  const ramp = variant === "glacier" ? GLACIER_RAMP : EMBER_RAMP;
-  const stops = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => rgbaCss(rampAt(ramp, scale === "sqrt" ? Math.sqrt(t) : t)));
+  const stops = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => rgbaCss(rampColour(variant, scale === "sqrt" ? Math.sqrt(t) : t)));
   const scaleName = scale === "sqrt" ? "square-root scale" : "linear scale";
   return (
     <div className={styles.legend}>

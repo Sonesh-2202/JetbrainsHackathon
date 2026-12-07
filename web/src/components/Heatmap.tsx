@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
-import { oklchToRgba, rampAt, rgbaCss } from "../lib/color";
+import { oklchToRgba, rgbaCss } from "../lib/color";
 import type { CellCounts } from "../lib/casts";
 import type { MapGeo } from "../lib/data";
-import { EMBER_RAMP, GLACIER_RAMP, palette, type PaletteName } from "../lib/palette";
+import { palette, type PaletteName } from "../lib/palette";
+import { rampColour, type RampVariant } from "../lib/ramps";
 import styles from "./Heatmap.module.css";
 
 /** Cast counts are binned on a 24 x 24 grid. The silhouette uses the 128 grid from the pipeline. */
@@ -18,7 +19,7 @@ interface HeatmapProps {
   smooth: boolean;
   /** Share of each cell's casts that come from 1 Hz series. Drawn as hatching when given. */
   hatch?: ReadonlyMap<number, number> | null;
-  palette?: "ember" | "glacier";
+  palette?: RampVariant;
   /** Text equivalent of the key insight, read by screen readers. */
   summary: string;
 }
@@ -94,7 +95,7 @@ function drawHeatmap(
   scale: Scale,
   smooth: boolean,
   hatch: ReadonlyMap<number, number> | null,
-  variant: "ember" | "glacier",
+  variant: RampVariant,
 ): void {
   const cssW = canvas.clientWidth;
   const cssH = canvas.clientHeight;
@@ -110,7 +111,6 @@ function drawHeatmap(
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
-  const ramp = variant === "glacier" ? GLACIER_RAMP : EMBER_RAMP;
 
   // Walkable silhouette (128 grid). Row 0 is the bottom of the map.
   const sb = geo.bins;
@@ -136,7 +136,7 @@ function drawHeatmap(
       for (const [idx, n] of counts.cells) {
         const row = Math.floor(idx / CAST_GRID);
         const col = idx % CAST_GRID;
-        const c = rampAt(ramp, cellT(n, counts.max, scale));
+        const c = rampColour(variant, cellT(n, counts.max, scale));
         const o = ((CAST_GRID - 1 - row) * CAST_GRID + col) * 4;
         img.data[o] = Math.round(c.r * 255);
         img.data[o + 1] = Math.round(c.g * 255);
@@ -152,7 +152,7 @@ function drawHeatmap(
     for (const [idx, n] of counts.cells) {
       const row = Math.floor(idx / CAST_GRID);
       const col = idx % CAST_GRID;
-      ctx.fillStyle = rgbaCss(rampAt(ramp, cellT(n, counts.max, scale)));
+      ctx.fillStyle = rgbaCss(rampColour(variant, cellT(n, counts.max, scale)));
       ctx.fillRect(col * gw, cssH - (row + 1) * gh, gw, gh);
     }
   }

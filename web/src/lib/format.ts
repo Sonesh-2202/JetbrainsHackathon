@@ -18,3 +18,9 @@ export const shortDate = (iso: string): string =>
   new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 
 export const dateRange = (from: string, to: string): string => `${shortDate(from)} to ${shortDate(to)}`;
+
+const monthYear = (iso: string): string =>
+  new Date(iso).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+
+/** Month and year range for the scout list, e.g. Jan 2025 to Aug 2025. */
+export const monthRange = (from: string, to: string): string => `${monthYear(from)} to ${monthYear(to)}`;

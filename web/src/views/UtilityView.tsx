@@ -101,6 +101,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
   const smooth = q.get("smooth") === "1";
   const hatchOn = q.get("hatch") === "1";
   const estimate = q.get("view") === "estimate";
+  const colourBlind = q.get("cb") === "1";
   const playing = q.get("play") === "1";
 
   const team = useAsync<TeamFile>(() => loadTeam(teamId), `team:${teamId}`);
@@ -165,6 +166,9 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
       </ToggleChip>
       <ToggleChip pressed={smooth} onPress={() => setQuery({ smooth: smooth ? null : "1" })}>
         Smoothed display
+      </ToggleChip>
+      <ToggleChip pressed={colourBlind} onPress={() => setQuery({ cb: colourBlind ? null : "1" })}>
+        Colour-blind ramp
       </ToggleChip>
       <ToggleChip pressed={hatchOn} onPress={() => setQuery({ hatch: hatchOn ? null : "1" })} disabled={excluded || estimate}>
         1 Hz hatching layer
@@ -250,7 +254,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
               scale={scale}
               smooth={smooth}
               hatch={hatch}
-              palette={mirror ? "glacier" : "ember"}
+              palette={colourBlind ? "cividis" : mirror ? "glacier" : "ember"}
               summary={summary}
             />
           </div>
@@ -261,7 +265,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
             total={counts.total}
             cellsUsed={counts.cells.size}
             bin={bin}
-            variant={mirror ? "glacier" : "ember"}
+            variant={colourBlind ? "cividis" : mirror ? "glacier" : "ember"}
           />
 
           <p className={`mono ${styles.caption}`}>
@@ -304,6 +308,9 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
             ]}
           />
 
+          <p className={`mono ${styles.caption}`}>
+            <a href={`#/app/${teamId}/briefing`}>Ranked insights and counter-play for this team</a>
+          </p>
           <section aria-labelledby="time-heading" className={styles.intelBlock}>
             <h2 id="time-heading" className="label">
               Replay by window

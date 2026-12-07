@@ -4,7 +4,7 @@ import { ToggleChip } from "../components/Chips";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { countCells } from "../lib/casts";
 import type { IndexFile, MapsFile, TeamFile } from "../lib/data";
-import { dateRange, fmtInt, pct } from "../lib/format";
+import { fmtInt, monthRange, pct } from "../lib/format";
 import { loadIndex, loadMaps, loadTeam } from "../lib/loader";
 import { bodyFor, mapsByRounds } from "../lib/selectors";
 import { useAsync } from "../lib/useAsync";
@@ -65,7 +65,7 @@ function Row({ t, hovered, onHover }: { t: IndexTeam; hovered: boolean; onHover:
       <td className="mono">{t.games}</td>
       <td className="mono">{fmtInt(t.rounds)}</td>
       <td className="mono">{t.maps.length}</td>
-      <td className="mono">{dateRange(t.started_min, t.started_max)}</td>
+      <td className="mono">{monthRange(t.started_min, t.started_max)}</td>
       <td>
         <div className={styles.flagCell}>
           <span className={styles.hatchBar} style={{ width: `${Math.round(t.low_rate_share * 100)}%` }} aria-hidden="true" />

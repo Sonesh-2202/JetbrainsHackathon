@@ -93,8 +93,8 @@ const bootVisible = await reduced.evaluate(() => {
   return getComputedStyle(el.parentElement).display !== "none";
 });
 check("reduced motion: boot overlay not shown", !bootVisible);
-const windowButtons = await reduced.locator("button", { hasText: "40s+" }).count();
-check("reduced motion: window buttons are present", windowButtons >= 1, `${windowButtons}`);
+const windowButtons = await reduced.locator("button", { hasText: "40 s and later" }).count();
+check("reduced motion: replay tabs are present", windowButtons >= 1, `${windowButtons}`);
 check("reduced motion: no page errors", reducedErrors.length === 0, reducedErrors.join(" | "));
 await reduced.close();
 

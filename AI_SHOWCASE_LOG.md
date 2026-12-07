@@ -162,3 +162,29 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - QA screenshots are in scratch/design because the binned aggregates they show are not cleared for publication (open question 2).
 
 **Human changes:** the display face and the Tactical Broadcast look were approved. Decision 4 was left as template text, so the build continued on the reading that it was approved; this needs confirming (open question 16). Per-map 1 Hz counts were approved (open question 15).
+
+## 2026-12-06 - Front-end second pass, rebuild of the landing and the open items - Kiro (IDE agent)
+
+**Prompt:** Complete everything not done, asap. The owner is not satisfied with the website.
+
+**Result:**
+- Landing rebuilt: the round replay now includes the buy phase (the old version dropped it, so the Viper replay showed almost nothing). Pinned replay verified in the DOM at five scroll positions. Headline line reveal with SplitText. Hero fixed height and top alignment, so the layout does not move when data arrives.
+- Insight engine (templated, ranked by the Wilson lower bound, low-sample flagged last), briefing page with ranked insights, anti-strat options with the reason each may not hold, and self-scouting insights for Cloud9. Tests on the export: 11 of 11.
+- Colour-blind ramp (cividis-like, approximate stops), optional tick sound (off by default), scout dates shortened.
+- Lighthouse: desktop 97 / 98 / 100 with LCP 1.0 s. Mobile performance 85, accessibility 98, best practices 100, but LCP 4.0 s, which fails the 2.5 s gate.
+
+**Mistakes the AI made, and how they were caught:**
+- The replay ignored the buy phase. Caught when the Viper counters read almost zero.
+- The landing used all-agent counts under a Viper caption. Caught on review; now Viper only, matching the tile.
+- A PowerShell edit double-encoded text in two files. Caught by a byte check and repaired.
+- A PowerShell append broke a TypeScript file. Caught by the type check and rewritten.
+- Removing the replay id broke my own check scripts, so the first pin measurements were wrong. Caught when the element lookup returned null. Restored and re-measured.
+- Side-stripe accents on the briefing cards produced 383 detector findings. Removed.
+
+**Limits I want stated plainly:**
+- Mobile LCP fails. The cause is about 550 KB of uncompressed JSON before the hero canvas paints. The fix (split map geometry, compressed JSON) is not done.
+- Insights and anti-strat are checked against the export, not against raw events. The five-insight raw check is not done.
+- The motion review is DOM-level and still-frame. It is not a full review by a person.
+- The style guide still shows labelled fixture numbers. They must go before submission.
+
+**Human changes:** none in this pass. The owner's specific complaints are not recorded here; they need to be listed so the next pass can address them directly.

@@ -1,29 +1,34 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import Lenis from "lenis";
-import type { CellCounts } from "../lib/casts";
-import { gsap, ScrollTrigger, useGSAP } from "../lib/motion";
+import { gsap, ScrollTrigger, SplitText, useGSAP } from "../lib/motion";
 import { EvidenceMeter } from "../components/EvidenceMeter";
-import { Heatmap } from "../components/Heatmap";
-import { EmptyState, ErrorState, Skeleton } from "../components/States";
-import { CAST_GRID } from "../components/Heatmap";
+import { CAST_GRID, Heatmap } from "../components/Heatmap";
+import { Panel } from "../components/Panel";
+import { ErrorState, Skeleton } from "../components/States";
+import type { CellCounts } from "../lib/casts";
+import { rampAt } from "../lib/color";
 import type { IndexFile, MapGeo, MapsFile, TeamFile } from "../lib/data";
 import { fmtInt, pct, pctRange } from "../lib/format";
 import { loadIndex, loadMaps, loadTeam } from "../lib/loader";
-import { bodyFor, cellCounts, rowView, WINDOWS, windowTotals, type WindowKey } from "../lib/selectors";
+import { EMBER_RAMP } from "../lib/palette";
+import { bodyFor, cellCounts, rowView, WINDOWS, windowTotals } from "../lib/selectors";
 import { useAsync } from "../lib/useAsync";
 import styles from "./Landing.module.css";
 
 const FLYQUEST = "52324";
 const CLOUD9 = "79";
 const BOOT_KEY = "skyline-boot-seen";
+const WINDOW_NAMES = ["Buy phase", "0 to 20 s", "20 to 40 s", "40 s and later"];
 
 const reducedMotion = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Replay layers for the three hold windows. Each layer is faded by the scroll position. */
-function replayWeights(p: number): [number, number, number] {
-  const centres = [1 / 6, 1 / 2, 5 / 6];
-  return centres.map((c) => Math.max(0, 1 - Math.abs(p - c) / (1 / 3))) as [number, number, number];
+/** Four window layers (buy phase, then the three live windows). Each is faded by scroll position. */
+export function replayWeights(p: number): number[] {
+  const centres = [0.125, 0.375, 0.625, 0.875];
+  return centres.map((c) => Math.max(0, 1 - Math.abs(p - c) / 0.25));
 }
+
+const argmax = (xs: number[]): number => xs.reduce((best, x, i) => (x > xs[best] ? i : best), 0);
 
 function ReplayCanvas({
   geo,
@@ -33,7 +38,7 @@ function ReplayCanvas({
 }: {
   geo: MapGeo;
   layers: CellCounts[];
-  weightsRef: MutableRefObject<[number, number, number]>;
+  weightsRef: MutableRefObject<number[]>;
   drawRef: MutableRefObject<(() => void) | null>;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -59,13 +64,14 @@ function ReplayCanvas({
     const gw = w / CAST_GRID;
     const gh = h / CAST_GRID;
     layers.forEach((layer, i) => {
-      const alpha = weightsRef.current[i];
-      if (alpha <= 0) return;
+      const weight = weightsRef.current[i] ?? 0;
+      if (weight <= 0) return;
       for (const [cell, n] of layer.cells) {
         const row = Math.floor(cell / CAST_GRID);
         const col = cell % CAST_GRID;
         const t = layer.max > 0 ? Math.sqrt(n / layer.max) : 0;
-        ctx.fillStyle = `rgba(${Math.round(240 - 60 * t)}, ${Math.round(90 + 110 * t)}, ${Math.round(40 + 60 * t)}, ${(alpha * (0.25 + 0.75 * t)).toFixed(3)})`;
+        const c = rampAt(EMBER_RAMP, t);
+        ctx.fillStyle = `rgba(${Math.round(c.r * 255)}, ${Math.round(c.g * 255)}, ${Math.round(c.b * 255)}, ${(weight * c.alpha).toFixed(3)})`;
         ctx.fillRect(col * gw, h - (row + 1) * gh, gw, gh);
       }
     });
@@ -79,7 +85,7 @@ function ReplayCanvas({
       ro.disconnect();
       drawRef.current = null;
     };
-    // draw reads refs and props that change only when the data changes
+    // draw reads refs and props that only change with the data
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geo, layers]);
   return (
@@ -87,7 +93,7 @@ function ReplayCanvas({
       ref={ref}
       className={styles.replayCanvas}
       role="img"
-      aria-label="Haven, defense, Viper placeable casts by time in round. Scroll or use the buttons to change the window."
+      aria-label="Haven, defense, Viper placeable casts by time in round. The active window is listed beside the map."
       style={{ aspectRatio: String((geo.bounds[2] - geo.bounds[0]) / (geo.bounds[3] - geo.bounds[1])) }}
     />
   );
@@ -95,15 +101,18 @@ function ReplayCanvas({
 
 export default function LandingView() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const headlineRef = useRef<HTMLHeadingElement>(null);
+  const replayRef = useRef<HTMLElement>(null);
   const drawRef = useRef<(() => void) | null>(null);
+  const weightsRef = useRef<number[]>([1, 0, 0, 0]);
   const team = useAsync<TeamFile>(() => loadTeam(FLYQUEST), "team:52324");
   const cloud = useAsync<TeamFile>(() => loadTeam(CLOUD9), "team:79");
   const maps = useAsync<MapsFile>(loadMaps, "maps");
   const index = useAsync<IndexFile>(loadIndex, "index");
   const [boot, setBoot] = useState<boolean>(() => !reducedMotion() && sessionStorage.getItem(BOOT_KEY) !== "1");
-  const [manualWindow, setManualWindow] = useState<WindowKey>("0-20s");
-  const weightsRef = useRef<[number, number, number]>([1, 0, 0]);
-  const [hoverWindow, setHoverWindow] = useState<WindowKey | null>(null);
+  const [active, setActive] = useState(0);
+  const [manual, setManual] = useState(0);
+  const [hoverWindow, setHoverWindow] = useState<number | null>(null);
 
   const data = useMemo(() => {
     if (team.status !== "ready" || maps.status !== "ready" || index.status !== "ready") return null;
@@ -111,30 +120,25 @@ export default function LandingView() {
     const body = bodyFor(t, "haven", "all");
     if (!body) return null;
     const threshold = index.data.thresholds.low_sample_rounds;
-    // Viper placeable only, the same pattern as the approved style tile.
     const evidence = rowView(t, "haven", "all", "defender", "viper", "placeable", threshold);
-    const layers = WINDOWS.slice(1).map((w) => cellCounts(body, "cast", "defender", "viper", "placeable", w));
-    const windowTot = windowTotals(body, "defender", "viper", "placeable");
-    const op = body.operator.defender;
-    const hold = body.hold_mode;
-    const top = body.utility
-      .filter((r) => r.side === "defender" && r.class === "placeable")
-      .sort((a, b) => b.rounds_with - a.rounds_with)[0];
+    const layers = WINDOWS.map((w) => cellCounts(body, "cast", "defender", "viper", "placeable", w));
+    const totals = windowTotals(body, "defender", "viper", "placeable");
     const all = cellCounts(body, "cast", "defender", "viper", "placeable", "all");
-    return { t, body, evidence, layers, windowTot, op, hold, top, all, geo: maps.data.haven, threshold };
+    const op = body.operator.defender;
+    return { body, evidence, layers, totals, all, op, geo: maps.data.haven, threshold, hold: body.hold_mode };
   }, [team, maps, index]);
 
   const cloudView = useMemo(() => {
-    if (cloud.status !== "ready" || maps.status !== "ready" || index.status !== "ready") return null;
+    if (cloud.status !== "ready" || index.status !== "ready") return null;
     const body = bodyFor(cloud.data, "lotus", "all");
     if (!body) return null;
     const top = body.utility
       .filter((r) => r.side === "defender" && r.class === "placeable")
       .sort((a, b) => b.rounds_with - a.rounds_with)[0];
-    return { top, rounds: body.rounds.defender, name: cloud.data.name, threshold: index.data.thresholds.low_sample_rounds };
-  }, [cloud, maps, index]);
+    return { top, name: cloud.data.name, threshold: index.data.thresholds.low_sample_rounds };
+  }, [cloud, index]);
 
-  // Boot: once per session, under one second, skippable with any key or click. Never under reduced motion.
+  // Boot: once per session, under about a second, skippable by key or pointer. Never under reduced motion.
   useEffect(() => {
     if (!boot) return undefined;
     const done = () => {
@@ -151,7 +155,7 @@ export default function LandingView() {
     };
   }, [boot]);
 
-  // Smooth scroll on this page only. One ticker drives Lenis and ScrollTrigger; never run in the app.
+  // Smooth scroll on this page only. One ticker drives Lenis and ScrollTrigger.
   useEffect(() => {
     if (reducedMotion()) return undefined;
     const lenis = new Lenis({ lerp: 0.1, autoRaf: false });
@@ -165,53 +169,113 @@ export default function LandingView() {
     };
   }, []);
 
-  // Round replayed: pinned for 140 percent of a screen, scrubbed by scroll.
+  // Headline: SplitText lines rise through a mask once the fonts are ready. Reduced motion shows it at once.
   useGSAP(
     () => {
-      if (!data) return;
+      if (!headlineRef.current) return undefined;
       const mm = gsap.matchMedia();
-      mm.add("(min-width: 900px) and (prefers-reduced-motion: no-preference)", () => {
-        const st = ScrollTrigger.create({
-          trigger: "#replay",
-          start: "top top",
-          end: "+=140%",
-          pin: true,
-          scrub: 0.6,
-          onUpdate: (self) => {
-            weightsRef.current = replayWeights(self.progress);
-            drawRef.current?.();
-          },
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        let split: SplitText | null = null;
+        void document.fonts.ready.then(() => {
+          if (!headlineRef.current) return;
+          split = SplitText.create(headlineRef.current, {
+            type: "lines",
+            mask: "lines",
+            autoSplit: true,
+            onSplit: (s) => gsap.from(s.lines, { yPercent: 110, duration: 0.9, ease: "power3.out", stagger: 0.07 }),
+          });
         });
-        return () => st.kill();
-      });
-      mm.add("(max-width: 899px), (prefers-reduced-motion: reduce)", () => {
-        weightsRef.current = replayWeights(0.5);
+        return () => split?.revert();
       });
       return () => mm.revert();
     },
     { scope: rootRef, dependencies: [data] },
   );
 
+  // Round replayed: a 150 percent pin on wide screens. The map scrubs through the four windows and
+  // the counters beside it follow. Narrow or reduced-motion screens use the tabs instead.
+  useGSAP(
+    () => {
+      if (!data || !replayRef.current) return undefined;
+      const mm = gsap.matchMedia();
+      mm.add("(min-width: 900px) and (prefers-reduced-motion: no-preference)", () => {
+        let last = -1;
+        const st = ScrollTrigger.create({
+          trigger: replayRef.current,
+          start: "top top",
+          end: "+=150%",
+          pin: true,
+          scrub: 0.6,
+          onUpdate: (self) => {
+            weightsRef.current = replayWeights(self.progress);
+            drawRef.current?.();
+            const idx = argmax(weightsRef.current);
+            if (idx !== last) {
+              last = idx;
+              setActive(idx);
+            }
+          },
+        });
+        return () => st.kill();
+      });
+      return () => mm.revert();
+    },
+    { scope: rootRef, dependencies: [data] },
+  );
+
+  // Static replay (narrow screens and reduced motion): one layer at a time, chosen with the tabs.
+  useEffect(() => {
+    if (!data) return;
+    const wide = window.matchMedia("(min-width: 900px) and (prefers-reduced-motion: no-preference)").matches;
+    if (wide) return;
+    weightsRef.current = [0, 1, 2, 3].map((i) => (i === manual ? 1 : 0));
+    drawRef.current?.();
+    setActive(manual);
+  }, [manual, data]);
+
+  // Operator reticle: hovering a ring shows its window. Clicking a ring pins it as the window to read.
+  const opWindow = hoverWindow ?? manual;
+
   if (team.status === "loading" || maps.status === "loading" || index.status === "loading") {
+    // Same hero and replay space as the loaded page, so the data arriving does not move the layout.
     return (
       <div className={styles.page}>
-        <Skeleton lines={5} label="Loading the briefing" />
+        <nav className={styles.topnav} aria-label="Landing">
+          <a href="#/" className={`display ${styles.wordmark}`}>
+            Skyline Scout
+          </a>
+        </nav>
+        <section className={styles.hero} aria-labelledby="headline">
+          <div className={styles.heroCopy}>
+              <h1 id="headline" className={`display ${styles.headline}`}>
+              Where they set up. How sure we are.
+            </h1>
+            <p className={styles.lede}>
+              Each number is a count from the export, shown with its denominator, its interval and the share of rounds
+              sampled at 1 Hz.
+            </p>
+          </div>
+          <div className={styles.heroPanel}>
+            <Skeleton lines={3} label="Loading the example" />
+          </div>
+        </section>
+        <div className={styles.replayPlaceholder} aria-hidden="true" />
       </div>
     );
   }
   if (team.status === "error" || maps.status === "error" || index.status === "error") {
-    const message = team.status === "error" ? team.message : maps.status === "error" ? maps.message : index.status === "error" ? index.message : "";
+    const message =
+      team.status === "error" ? team.message : maps.status === "error" ? maps.message : index.status === "error" ? index.message : "";
     return <ErrorState title="The briefing data is missing" message={message} />;
   }
-  if (!data) {
-    return <EmptyState title="No Haven data in this build" />;
-  }
+  if (!data) return <ErrorState title="No Haven data in this build" message="Run the pipeline build, then npm run data:sync." />;
 
   const i = index.data;
-  const windowForHover = hoverWindow ?? manualWindow;
-  const holdMode = data.hold[windowForHover];
-  const reduced = reducedMotion();
-  const layerTotal = data.layers.map((l) => l.total);
+  const holdKeys = ["0-20s", "20-40s", "40s+"] as const;
+  const holdWindow = holdKeys[Math.max(0, Math.min(2, opWindow - 1))];
+  const hold = data.hold[holdWindow];
+  const evidence = data.evidence;
+  const maxTotal = Math.max(1, ...WINDOWS.map((w) => data.totals[w]));
 
   return (
     <div className={styles.page} ref={rootRef}>
@@ -219,162 +283,188 @@ export default function LandingView() {
         <div className={styles.boot} aria-hidden="true">
           <p className={`display ${styles.bootWord}`}>Skyline Scout</p>
           <p className="mono">
-            {i.teams.length} teams · {i.teams.reduce((s, t) => s + t.series, 0)} series · {fmtInt(i.teams.reduce((s, t) => s + t.rounds, 0))} rounds loaded
+            {i.teams.length} teams · {i.teams.reduce((s, t) => s + t.series, 0)} series ·{" "}
+            {fmtInt(i.teams.reduce((s, t) => s + t.rounds, 0))} rounds loaded
           </p>
         </div>
       ) : null}
 
       <nav className={styles.topnav} aria-label="Landing">
-        <span className={`display ${styles.wordmark}`}>Skyline Scout</span>
-        <a className="mono" href="#/app">
-          Open scouting board
+        <a href="#/" className={`display ${styles.wordmark}`}>
+          Skyline Scout
         </a>
-        <a className="mono" href="#/method">
-          Method
-        </a>
+        <div className={styles.navLinks}>
+          <a href="#/app">Scouting board</a>
+          <a href="#/method">Method</a>
+          <a href="#/credits">Credits</a>
+        </div>
       </nav>
 
       <section className={styles.hero} aria-labelledby="headline">
-        <h1 id="headline" className={`display ${styles.headline}`}>
-          <span>Where they</span> <span>set up.</span> <span>How sure we are.</span>
-        </h1>
-        <p className={styles.lede}>
-          Opponent utility placement by map and side, with the rounds behind every number. The example is FlyQuest Red on
-          Haven, defense, Viper placeable utility.
-        </p>
-        <div className={styles.ctas}>
-          <a className={`mono ${styles.primary}`} href="#/app">
-            Open scouting board
-          </a>
-          <a className={`mono ${styles.secondary}`} href="#/method">
-            How the numbers are made
-          </a>
+        <div className={styles.heroCopy}>
+          <h1 id="headline" ref={headlineRef} className={`display ${styles.headline}`}>
+            Where they set up. How sure we are.
+          </h1>
+          <p className={styles.lede}>
+            Each number is a count from the export, shown with its denominator, its interval and the share of rounds
+            sampled at 1 Hz. The example is FlyQuest Red on Haven, defense: Viper placeable utility.
+          </p>
+          <div className={styles.ctas}>
+            <a className={`mono ${styles.primary}`} href="#/app">
+              Open the scouting board
+            </a>
+            <a className={`mono ${styles.secondary}`} href="#/method">
+              How the numbers are made
+            </a>
+          </div>
         </div>
-        <figure className={styles.heroFigure}>
+        <Panel className={styles.heroPanel}>
           <Heatmap
             geo={data.geo}
             counts={data.all}
             scale="sqrt"
             smooth={false}
-            summary={`FlyQuest Red, Haven, defense, all placeable casts: ${data.all.total} casts in ${data.all.cells.size} cells.`}
+            summary={`FlyQuest Red, Haven, defense, Viper placeable casts: ${data.all.total} casts in ${data.all.cells.size} cells.`}
           />
-          <figcaption className="mono">
-            n = {data.evidence.of} rounds · {data.evidence.count} with a Viper placeable cast · {pct(data.evidence.share)}
-          </figcaption>
-        </figure>
+          <p className={`mono ${styles.heroCaption}`}>
+            n = {evidence.of} rounds · {evidence.count} with a Viper placeable cast · {pct(evidence.share)} (95% CI{" "}
+            {pctRange(evidence.wilson)})
+          </p>
+        </Panel>
       </section>
 
-      <section id="replay" className={styles.replay} aria-labelledby="replay-heading">
-        <h2 id="replay-heading" className="label">
-          The round, replayed
-        </h2>
-        <ReplayCanvas geo={data.geo} layers={data.layers} weightsRef={weightsRef} drawRef={drawRef} />
-        <p className={`mono ${styles.clock}`}>
-          0 to 20 s: {fmtInt(data.windowTot["0-20s"])} casts · 20 to 40 s: {fmtInt(data.windowTot["20-40s"])} casts · 40 s and later: {fmtInt(data.windowTot["40s+"])} casts
-        </p>
-        {reduced ? (
-          <div className={styles.windowButtons} role="group" aria-label="Time window">
-            {(["0-20s", "20-40s", "40s+"] as WindowKey[]).map((w) => (
-              <button
-                key={w}
-                type="button"
-                className={`mono ${styles.windowButton}`}
-                aria-pressed={manualWindow === w}
-                onClick={() => {
-                  setManualWindow(w);
-                  weightsRef.current = [w === "0-20s" ? 1 : 0, w === "20-40s" ? 1 : 0, w === "40s+" ? 1 : 0];
-                  drawRef.current?.();
-                }}
-              >
-                {w}
-              </button>
-            ))}
+      <section id="replay" ref={replayRef} className={styles.replay} aria-labelledby="replay-heading">
+        <div className={styles.replayInner}>
+          <div className={styles.replayMap}>
+            <h2 id="replay-heading" className="label">
+              The round, replayed
+            </h2>
+            <ReplayCanvas geo={data.geo} layers={data.layers} weightsRef={weightsRef} drawRef={drawRef} />
+            <div className={styles.tabs} role="group" aria-label="Time window">
+              {WINDOW_NAMES.map((name, k) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`mono ${styles.tab}`}
+                  aria-pressed={manual === k}
+                  onClick={() => setManual(k)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
           </div>
-        ) : null}
-        <p className={`mono ${styles.caption}`}>Layer totals: {layerTotal.map(fmtInt).join(" · ")} casts.</p>
-      </section>
-
-      <section className={styles.operator} aria-labelledby="operator-heading">
-        <h2 id="operator-heading" className="label">
-          Operator watch · Haven defense
-        </h2>
-        <div className={styles.reticleRow}>
-          <svg viewBox="0 0 200 200" className={styles.reticle} role="img" aria-label="Three rings, one per hold window">
-            {(["40s+", "20-40s", "0-20s"] as WindowKey[]).map((w, k) => (
-              <circle
-                key={w}
-                cx="100"
-                cy="100"
-                r={30 + k * 28}
-                className={w === windowForHover ? styles.ringOn : styles.ring}
-                onPointerEnter={() => setHoverWindow(w)}
-                onPointerLeave={() => setHoverWindow(null)}
-                onClick={() => setManualWindow(w)}
-              />
+          <ol className={styles.counters} aria-label="Casts by window">
+            {WINDOWS.map((w, k) => (
+              <li key={w} className={`${styles.counter} ${active === k ? styles.counterOn : ""}`}>
+                <span className="mono">{WINDOW_NAMES[k]}</span>
+                <span className={`display ${styles.counterNumber}`}>{fmtInt(data.totals[w])}</span>
+                <span className={styles.bar} aria-hidden="true">
+                  <span style={{ width: `${(data.totals[w] / maxTotal) * 100}%` }} />
+                </span>
+                <span className="mono">casts, Viper placeable, defense</span>
+              </li>
             ))}
-          </svg>
-          <div className={styles.operatorFacts}>
-            <p className="mono">Window {windowForHover}</p>
-            <p>
-              Operator bought in {data.op ? `${data.op.bought} of ${data.op.rounds} rounds` : "no rounds"}
-              {data.op ? ` (${pct(data.op.buy_rate)}, 95% CI ${pctRange(data.op.wilson)})` : ""}.
-            </p>
-            <p>
-              Main holder: {data.op?.holders[0] ? `${data.op.holders[0].agent} (player ${data.op.holders[0].player}), ${data.op.holders[0].rounds} rounds` : "none recorded"}.
-            </p>
-            <p>
-              Handoffs: {data.op?.handoffs_in_round ?? 0} inside rounds, {data.op?.handoffs_between_rounds ?? 0} between rounds.
-            </p>
-            <p className="mono">
-              {holdMode
-                ? `Forward ${holdMode.forward} · Passive ${holdMode.passive} position samples (${holdMode.share_forward === null ? "n/a" : pct(holdMode.share_forward)} forward).`
-                : "No hold samples in this window."}
-            </p>
-            <p className={`mono ${styles.caption}`}>Denominators are position samples, not rounds.</p>
-          </div>
+            <li className={styles.counterNote}>
+              <p className="mono">
+                Most Viper placeables are set in the buy phase. Counts are casts, not rounds. Denominator for the rounds
+                is {evidence.of}.
+              </p>
+            </li>
+          </ol>
         </div>
       </section>
 
-      <section className={styles.evidence} aria-labelledby="evidence-heading">
-        <h2 id="evidence-heading" className="label">
-          Evidence
-        </h2>
-        <div className={styles.evidenceBody}>
-          <EvidenceMeter
-            label="Example · FlyQuest Red · Haven · defense"
-            count={data.evidence.count}
-            of={data.evidence.of}
-            unit="rounds with at least one Viper placeable cast"
-            share={data.evidence.share}
-            wilson={data.evidence.wilson}
-            lowSampleBelow={data.threshold}
-            oneHz={data.evidence.oneHz}
-            excluded={false}
-          />
-          <p className={styles.evidenceNote}>
-            Every number on this page is a count from the export with its denominator. Samples below the low-sample line are
-            flagged where they appear, and the 1 Hz share is always on the chip.
-          </p>
+      <section className={styles.operator} aria-labelledby="operator-heading">
+        <div className={styles.twoCol}>
+          <Panel>
+            <h2 id="operator-heading" className="label">
+              Operator watch · Haven, defense
+            </h2>
+            <div className={styles.reticleRow}>
+              <svg viewBox="0 0 200 200" className={styles.reticle} role="group" aria-label="Three rings, one per hold window. Click a ring to read that window.">
+                {[2, 1, 0].map((k) => (
+                  <circle
+                    key={k}
+                    cx="100"
+                    cy="100"
+                    r={24 + k * 26}
+                    className={opWindow === k + 1 ? styles.ringOn : styles.ring}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${holdKeys[k]} hold window`}
+                    onPointerEnter={() => setHoverWindow(k + 1)}
+                    onPointerLeave={() => setHoverWindow(null)}
+                    onFocus={() => setHoverWindow(k + 1)}
+                    onBlur={() => setHoverWindow(null)}
+                    onClick={() => setManual(k + 1)}
+                  />
+                ))}
+              </svg>
+              <div className={styles.opFacts}>
+                <p className={`display ${styles.opNumber}`}>
+                  {data.op ? `${data.op.bought} / ${data.op.rounds}` : "n/a"}
+                </p>
+                <p className="mono">
+                  rounds with an Operator at freezetime end
+                  {data.op ? `, ${pct(data.op.buy_rate)} (95% CI ${pctRange(data.op.wilson)})` : ""}
+                </p>
+                <p>
+                  Main holder: {data.op?.holders[0] ? `${data.op.holders[0].agent}, ${data.op.holders[0].rounds} rounds` : "none recorded"}.
+                  Handoffs: {data.op?.handoffs_in_round ?? 0} inside rounds, {data.op?.handoffs_between_rounds ?? 0} between rounds.
+                </p>
+                <p className="mono">
+                  {holdWindow} window: forward {hold?.forward ?? 0}, passive {hold?.passive ?? 0} position samples
+                  {hold?.share_forward != null ? ` (${pct(hold.share_forward)} forward)` : ""}.
+                </p>
+                <p className={`mono ${styles.muted}`}>Hold denominators are position samples, not rounds.</p>
+              </div>
+            </div>
+          </Panel>
+
+          <Panel>
+            <h2 id="evidence-heading" className="label">
+              Evidence, with its sample
+            </h2>
+            <EvidenceMeter
+              label="FlyQuest Red · Haven · defense · Viper placeable"
+              count={evidence.count}
+              of={evidence.of}
+              unit="rounds with at least one Viper placeable cast"
+              share={evidence.share}
+              wilson={evidence.wilson}
+              lowSampleBelow={data.threshold}
+              oneHz={evidence.oneHz}
+              excluded={false}
+            />
+          </Panel>
         </div>
       </section>
 
       <section className={styles.mirror} aria-labelledby="mirror-heading">
-        <h2 id="mirror-heading" className={`display ${styles.mirrorTitle}`}>
-          Are we predictable?
-        </h2>
-        {cloudView?.top ? (
-          <p className="mono">
-            {cloudView.name} on Lotus, defense: {cloudView.top.agent} placeable in {cloudView.top.rounds_with} of{" "}
-            {cloudView.top.rounds_available} rounds ({pct(cloudView.top.share)}, 95% CI {pctRange(cloudView.top.wilson)}).
-            {cloudView.top.rounds_available < cloudView.threshold ? " Low sample." : ""}
-          </p>
-        ) : (
-          <p className="mono">Cloud9 example not available in this build.</p>
-        )}
-        <p>The same two views run for Cloud9 and Cloud9 GC in the sky palette, so the team can check its own habits.</p>
-        <a className="mono" href="#/app/mirror/79">
-          Open mirror scout
-        </a>
+        <div className={styles.mirrorInner}>
+          <h2 id="mirror-heading" className={`display ${styles.mirrorTitle}`}>
+            Are we predictable?
+          </h2>
+          <div>
+            {cloudView?.top ? (
+              <p className="mono">
+                {cloudView.name} on Lotus, defense: {cloudView.top.agent} placeable in {cloudView.top.rounds_with} of{" "}
+                {cloudView.top.rounds_available} rounds ({pct(cloudView.top.share)}, 95% CI {pctRange(cloudView.top.wilson)}).
+                {cloudView.top.rounds_available < cloudView.threshold ? " Low sample." : ""}
+              </p>
+            ) : (
+              <p className="mono">Cloud9 example not available in this build.</p>
+            )}
+            <p className={styles.mirrorCopy}>
+              The same two views run for Cloud9 and Cloud9 GC, in the sky palette, so the team can check its own habits
+              with the same evidence.
+            </p>
+            <a className={`mono ${styles.secondary}`} href="#/app/mirror/79">
+              Open mirror scout
+            </a>
+          </div>
+        </div>
       </section>
 
       <section className={styles.hood} aria-labelledby="hood-heading">
@@ -382,14 +472,16 @@ export default function LandingView() {
           Under the hood
         </h2>
         <Schematic />
-        <p>
-          Stream the feed, derive rounds, join utility casts to the ability supplement, then aggregate counts with
-          denominators. Landing points are estimates and are labelled as such.
-        </p>
-        <p className="mono">
-          JetBrains tooling: this repository commits its IDE project configuration under .idea. A full account of which
-          JetBrains and Junie tools were used, and for what, is still to be written.
-        </p>
+        <div className={styles.hoodCopy}>
+          <p>
+            Stream the feed, derive rounds, join utility casts to the ability supplement, then aggregate counts with
+            denominators. Landing points are estimates and are labelled as such.
+          </p>
+          <p className="mono">
+            JetBrains tooling: this repository commits its IDE project configuration under .idea. A full account of which
+            JetBrains and Junie tools were used, and for what, is still to be written.
+          </p>
+        </div>
       </section>
 
       <footer className={styles.footer}>
@@ -405,36 +497,42 @@ export default function LandingView() {
   );
 }
 
-/** Pipeline schematic. Its lines draw on scroll; reduced motion shows them drawn. */
+/** Pipeline schematic. Its lines draw on scroll. Reduced motion shows them drawn. */
 function Schematic() {
   const ref = useRef<SVGSVGElement>(null);
   useGSAP(
     () => {
       const lines = ref.current?.querySelectorAll<SVGPathElement>("path[data-draw]");
-      if (!lines || lines.length === 0) return;
+      if (!lines || lines.length === 0) return undefined;
       const mm = gsap.matchMedia();
       mm.add("(prefers-reduced-motion: no-preference)", () => {
         gsap.fromTo(
           lines,
           { strokeDashoffset: 1 },
-          { strokeDashoffset: 0, ease: "none", stagger: 0.2, scrollTrigger: { trigger: ref.current, start: "top 80%", end: "bottom 40%", scrub: true } },
+          {
+            strokeDashoffset: 0,
+            ease: "none",
+            stagger: 0.2,
+            scrollTrigger: { trigger: ref.current, start: "top 80%", end: "bottom 40%", scrub: true },
+          },
         );
       });
       return () => mm.revert();
     },
     { scope: ref },
   );
-  const stages = ["Stream", "Rounds", "Utility and Operator", "Aggregates", "Scouting board"];
+  const stages = ["Stream", "Rounds", "Casts", "Aggregates", "Board"];
+  const step = 176;
   return (
-    <svg ref={ref} viewBox="0 0 900 120" className={styles.schematic} role="img" aria-label={`Pipeline: ${stages.join(", then ")}`}>
+    <svg ref={ref} viewBox={`0 0 ${step * 4 + 160} 110`} className={styles.schematic} role="img" aria-label={`Pipeline: ${stages.join(", then ")}`}>
       {stages.map((s, k) => (
         <g key={s}>
-          <rect x={k * 186} y={30} width={150} height={60} className={styles.stage} />
-          <text x={k * 186 + 75} y={66} textAnchor="middle" className={styles.stageText}>
+          <rect x={k * step} y={24} width={160} height={62} className={styles.stage} />
+          <text x={k * step + 80} y={60} textAnchor="middle" className={styles.stageText}>
             {s}
           </text>
           {k < stages.length - 1 ? (
-            <path data-draw d={`M ${k * 186 + 150} 60 L ${(k + 1) * 186} 60`} pathLength={1} className={styles.line} />
+            <path data-draw d={`M ${k * step + 160} 55 L ${(k + 1) * step} 55`} pathLength={1} className={styles.line} />
           ) : null}
         </g>
       ))}

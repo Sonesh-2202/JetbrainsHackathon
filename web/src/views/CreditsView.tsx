@@ -5,7 +5,6 @@ const CREDITS: { name: string; use: string; licence: string }[] = [
   { name: "Big Shoulders Display", use: "Display face (Latin subset, self-hosted).", licence: "SIL Open Font Licence 1.1 (Fontsource package)." },
   { name: "Schibsted Grotesk", use: "Text face (Latin subset, self-hosted).", licence: "SIL Open Font Licence 1.1 (Fontsource package)." },
   { name: "JetBrains Mono", use: "Data and label face (Latin subset, self-hosted).", licence: "SIL Open Font Licence 1.1 (Fontsource package)." },
-  { name: "Archivo", use: "Comparison face on the style tile only.", licence: "SIL Open Font Licence 1.1 (Fontsource package)." },
   { name: "React, Vite, TypeScript", use: "Application and build.", licence: "MIT (React, Vite), Apache-2.0 (TypeScript)." },
   { name: "GSAP and @gsap/react", use: "Landing page choreography.", licence: "GSAP standard no-charge licence (gsap.com/standard-license)." },
   { name: "Lenis", use: "Smooth scrolling on the landing page and method page only.", licence: "MIT." },
