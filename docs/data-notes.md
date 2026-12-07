@@ -18,7 +18,7 @@ Everything below was observed by running the scripts in `scripts/explore/` on 20
 ## Cloud9 teams (join by ID)
 | Team | team_id | Series | Games | Events |
 |---|---|---|---|---|
-| Cloud9 | `79` | 19 | 45 | VCT Americas Kickoff / Stage 1 / Stage 2 2025 (**all 1 Hz movement**) |
+| Cloud9 | `79` | 19 | 45 | VCT Americas Kickoff / Stage 1 / Stage 2 2025. **15 series at 1 Hz, 4 at 5 Hz** (rate is set per series) |
 | Cloud9 GC | `3429` | 9 | 21 | Game Changers NA Split 2 2026 (5 Hz) |
 
 Cloud9 opponents by valid rounds played: NRG (97) 169 rounds / 8 games, Sentinels (1079) 152 / 7, G2 Esports (96) 142 / 7, MIBR (1) (81) 137 / 6, Leviatán Esports (1611) 107 / 5, Evil Geniuses (281) 93 / 4, FURIA (99) 79 / 4, 100 Thieves (337) 48 / 2, 2GAME eSports (53367) 34 / 2.
@@ -96,7 +96,7 @@ Cloud9 (79) and Cloud9 GC (3429) are the self-scouting subjects. NRG meets the 6
 - `in_grid`: true 125,836, false 10,609. Join rate: 125,836 of 126,157 GRID `player-used-ability` events (99.75%) have a supplement row. The remainder may be reversed casts or excluded maps (not checked yet).
 - `charges_consumed`: 1 → 135,339; 2 → 1,030; 3 → 69; 4 → 6; 5 → 1.
 - **Slot `PASSIVE` exists** (Astra `stars`, 8,305 rows), although the supplement README lists only ABILITY_1/2, GRENADE and ULTIMATE.
-- Frame gap: the median is 200 ms in every event **except VCT Americas Kickoff / Stage 1 / Stage 2 2025, which have a 1,000 ms median** (confirmed per event). Cloud9 (team 79) has only 1 Hz data.
+- Frame gap: the median is 200 ms in every event **except VCT Americas Kickoff / Stage 1 / Stage 2 2025, which have a 1,000 ms median** (confirmed per event). Most VCT Americas 2025 series are 1 Hz, but not all: 9 Stage 2 2025 series are 5 Hz. Rate is set per series (phase 3), so Cloud9 has both 1 Hz and 5 Hz series.
 - In 853 GRID casts, the (game id from `seriesStateDelta`, player id) pair had no `rosters.csv` row. Investigated in Phase 1: these casts come from rolled-back games that are not in `meta/`, and the replay removes them (see "Phase 1 observations"). Agents should come from the feed's `character` field, not from `rosters.csv`.
 
 ## Ability slugs by agent (GRID feed, 76-series sample, counts)
@@ -113,4 +113,4 @@ The data gives slugs, agents and slots, but **not** ability behavior. The classe
 ## Opponents to use in the demo (*proposed*, finalized in Phase 2)
 - **VCT side (C9 = 79):** G2 Esports (96) and Sentinels (1079). Each has played Cloud9 at least 7 times and has more than 1,500 valid rounds in the data.
 - **GC side (C9 GC = 3429):** the opponent with the most Game Changers NA history, to be picked in Phase 2 by total rounds.
-- Self-scouting: Cloud9 (79) has 45 games, with Lotus (13) and Haven (8) the most played. Its data is all 1 Hz, so the UI must show the low-rate flag.
+- Self-scouting: Cloud9 (79) has 45 games, with Lotus (13) and Haven (8) the most played. 15 of its 19 series are 1 Hz (75.8% of its casts), so the UI must show the low-rate flag.

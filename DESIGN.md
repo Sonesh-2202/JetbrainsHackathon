@@ -185,3 +185,19 @@ checklist:
 - The 1 Hz flag is team-level only, because the aggregate has no per-map 1 Hz counts. A hatched per-map flag needs
   a pipeline change (a new open question for the human, see the checklist).
 - No motion is built, so motion claims are not verified.
+
+## 13. Status at the end of front-end phase 3
+
+Built and verified (evidence in docs/design/rubric.md and checklist section 13):
+
+- Routes: landing (boot, pinned round replay, operator reticle, evidence, mirror, schematic), scout select, utility map, operator watch, mirror scout, method, one-page print report, style guide, credits.
+- Rate handling: every evidence meter shows the 1 Hz chip and a hatched segment. The Exclude 1 Hz toggle reads the export's excl_1hz subset and recomputes n and the Wilson interval.
+- Heatmap: square-root scale by default, linear on request. The legend states the scale, the hottest cell's count, the concentration (for example 74 of 489 casts in one cell) and the bin size in metres. Smoothed display changes the rendering only.
+- Hatch layer: optional, off by default, shows the 1 Hz share of each cell.
+
+Not built, and why:
+
+- Counter-play plates and the insight list: they depend on Phase 4 content, which does not exist yet.
+- Sound: stretch goal, default off.
+- Colour-blind ramp: pending.
+- Lighthouse gates: not run.

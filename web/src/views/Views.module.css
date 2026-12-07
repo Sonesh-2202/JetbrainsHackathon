@@ -1,0 +1,457 @@
+.page {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+/* Pages that render outside the app shell (style guide, credits) keep the same side padding. */
+.standalone {
+  width: min(100%, 1440px);
+  margin: 0 auto;
+  padding: var(--space-5) clamp(16px, 3vw, 32px) var(--space-6);
+}
+
+.pageHead {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.h1 {
+  font-size: var(--fs-h2);
+  color: var(--bone-100);
+}
+
+.lede {
+  max-width: 68ch;
+  color: var(--bone-400);
+}
+
+.block {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--rule);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.grow {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.side {
+  display: grid;
+  gap: var(--space-3);
+  position: sticky;
+  top: 72px;
+  min-width: 0;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mapPanel {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--ink-900);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.mapHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tag {
+  font-size: var(--fs-micro);
+  color: var(--signal);
+}
+
+.canvasWrap {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  min-width: 0;
+}
+
+.caption {
+  font-size: var(--fs-micro);
+  line-height: 1.6;
+  color: var(--bone-400);
+}
+
+.intel {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.intelBlock {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.insights {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.insight {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--fs-small);
+}
+
+.insightNumber {
+  color: var(--bone-400);
+  font-size: var(--fs-micro);
+}
+
+.showButton {
+  padding: 6px 10px;
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.banner {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(1.75rem, 1.2rem + 2vw, 3rem);
+  color: var(--sky);
+  text-transform: uppercase;
+}
+
+.sky .h1,
+.sky .tag {
+  color: var(--sky);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.table caption {
+  caption-side: bottom;
+  padding-top: var(--space-2);
+  text-align: left;
+  font-size: var(--fs-micro);
+  color: var(--bone-400);
+}
+
+.table th,
+.table td {
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+.table thead th {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--bone-400);
+}
+
+.tableWrap {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.teamLink {
+  color: var(--bone-100);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.teamLink:hover {
+  text-decoration: underline;
+}
+
+.idText {
+  display: block;
+  font-size: var(--fs-micro);
+  color: var(--bone-400);
+}
+
+.flagCell {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  min-width: 180px;
+}
+
+/* Hatched bar: the 1 Hz share of casts. */
+.hatchBar {
+  display: block;
+  height: 8px;
+  background: repeating-linear-gradient(135deg, var(--bone-400) 0 2px, transparent 2px 6px);
+  border: 1px solid var(--rule);
+}
+
+.openLink {
+  font-size: var(--fs-micro);
+  color: var(--signal);
+}
+
+.signalLabel {
+  color: var(--signal);
+}
+
+.skyLabel {
+  color: var(--sky);
+}
+
+.search {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 220px;
+}
+
+.input {
+  padding: 8px 10px;
+  font: inherit;
+  font-size: var(--fs-small);
+  color: var(--bone-100);
+  background: var(--ink-950);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.preview {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.note {
+  font-size: var(--fs-micro);
+  color: var(--bone-400);
+}
+
+.forward {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+
+.bigMono {
+  font-size: var(--fs-h3);
+  color: var(--bone-100);
+}
+
+.warn {
+  color: var(--caution);
+}
+
+.flow {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  justify-content: start;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+}
+
+.defs {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.defs dt {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--bone-400);
+}
+
+.defs dd {
+  margin: 0;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--space-4) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-micro);
+}
+
+.swatch {
+  display: grid;
+  gap: 2px;
+}
+
+.chipSwatch {
+  display: block;
+  height: 40px;
+  border: 1px solid var(--rule);
+  margin-bottom: var(--space-1);
+}
+
+.stateGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-5);
+}
+
+.stateGrid > div {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  min-width: 0;
+}
+
+.glyphs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--space-5) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.glyph {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+}
+
+/* Print: an A4 landscape one-pager on paper. Only the report renders. */
+.print {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  color: var(--ink-950);
+  background: var(--bone-100);
+  min-height: 100vh;
+}
+
+.printHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 2px solid var(--ink-950);
+}
+
+.printTitle {
+  font-size: clamp(2rem, 1.4rem + 2vw, 3rem);
+  color: var(--ink-950);
+}
+
+.printFoot {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--fs-micro);
+  color: var(--ink-950);
+}
+
+/* On the paper palette, every text role is ink. Labels and captions keep their size, not their grey. */
+.print p,
+.print th,
+.print td,
+.print caption,
+.print .label {
+  color: var(--ink-950);
+}
+
+@page {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
+@media print {
+  .print {
+    padding: 0;
+    min-height: auto;
+    background: #fff;
+    color: #050911;
+  }
+  .print .table th,
+  .print .table td {
+    border-bottom-color: #464e58;
+  }
+  .print .tableWrap {
+    overflow: visible;
+  }
+  :global(body) {
+    background: #fff !important;
+    color: #050911 !important;
+  }
+  :global(body::before) {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    position: static;
+  }
+  .flow {
+    grid-template-columns: repeat(2, auto);
+  }
+}
+
+.print .table thead th,
+.print .table caption,
+.print .table th,
+.print .table td {
+  color: var(--ink-950);
+}
+
+.input::placeholder {
+  color: var(--bone-400);
+}

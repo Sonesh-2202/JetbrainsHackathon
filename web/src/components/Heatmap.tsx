@@ -1,27 +1,31 @@
 import { useEffect, useRef } from "react";
+import { oklchToRgba, rampAt, rgbaCss } from "../lib/color";
 import type { CellCounts } from "../lib/casts";
 import type { MapGeo } from "../lib/data";
-import { oklchToRgba, rampAt, rgbaCss } from "../lib/color";
-import { EMBER_RAMP, palette, type PaletteName } from "../lib/palette";
+import { EMBER_RAMP, GLACIER_RAMP, palette, type PaletteName } from "../lib/palette";
 import styles from "./Heatmap.module.css";
 
 /** Cast counts are binned on a 24 x 24 grid. The silhouette uses the 128 grid from the pipeline. */
-const CAST_GRID = 24;
+export const CAST_GRID = 24;
 
-const fill = (name: PaletteName): string => rgbaCss(oklchToRgba(palette[name]));
+export type Scale = "sqrt" | "linear";
 
 interface HeatmapProps {
   geo: MapGeo;
   counts: CellCounts;
+  scale: Scale;
+  /** Smoothed display only. Counts and evidence are unchanged. */
+  smooth: boolean;
+  /** Share of each cell's casts that come from 1 Hz series. Drawn as hatching when given. */
+  hatch?: ReadonlyMap<number, number> | null;
+  palette?: "ember" | "glacier";
   /** Text equivalent of the key insight, read by screen readers. */
   summary: string;
 }
 
-/**
- * Cast-position heatmap on the walkable silhouette. Row 0 of every grid is the bottom of the map.
- * Cell colour uses a square-root scale, so low counts stay visible next to the hottest cell.
- */
-export function Heatmap({ geo, counts, summary }: HeatmapProps) {
+const fill = (name: PaletteName): string => rgbaCss(oklchToRgba(palette[name]));
+
+export function Heatmap({ geo, counts, scale, smooth, hatch, palette: variant = "ember", summary }: HeatmapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -32,7 +36,7 @@ export function Heatmap({ geo, counts, summary }: HeatmapProps) {
     let frame = 0;
     const redraw = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => drawHeatmap(canvas, geo, counts));
+      frame = requestAnimationFrame(() => drawHeatmap(canvas, geo, counts, scale, smooth, hatch ?? null, variant));
     };
     redraw();
     const observer = new ResizeObserver(redraw);
@@ -42,7 +46,7 @@ export function Heatmap({ geo, counts, summary }: HeatmapProps) {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [geo, counts]);
+  }, [geo, counts, scale, smooth, hatch, variant]);
 
   const [minX, minY, maxX, maxY] = geo.bounds;
   const aspect = (maxX - minX) / (maxY - minY);
@@ -58,7 +62,40 @@ export function Heatmap({ geo, counts, summary }: HeatmapProps) {
   );
 }
 
-function drawHeatmap(canvas: HTMLCanvasElement, geo: MapGeo, counts: CellCounts): void {
+/** Colour for a cell count, on the chosen scale. Scale changes only the mapping, never the count. */
+export function cellT(count: number, max: number, scale: Scale): number {
+  if (max <= 0) {
+    return 0;
+  }
+  return scale === "sqrt" ? Math.sqrt(count / max) : count / max;
+}
+
+function drawHatching(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, share: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.strokeStyle = `rgba(243, 240, 230, ${(0.2 + 0.5 * share).toFixed(3)})`;
+  ctx.lineWidth = 1;
+  const step = 5;
+  for (let k = -h; k < w + h; k += step) {
+    ctx.beginPath();
+    ctx.moveTo(x + k, y + h);
+    ctx.lineTo(x + k + h, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawHeatmap(
+  canvas: HTMLCanvasElement,
+  geo: MapGeo,
+  counts: CellCounts,
+  scale: Scale,
+  smooth: boolean,
+  hatch: ReadonlyMap<number, number> | null,
+  variant: "ember" | "glacier",
+): void {
   const cssW = canvas.clientWidth;
   const cssH = canvas.clientHeight;
   if (cssW === 0 || cssH === 0) {
@@ -73,8 +110,9 @@ function drawHeatmap(canvas: HTMLCanvasElement, geo: MapGeo, counts: CellCounts)
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
+  const ramp = variant === "glacier" ? GLACIER_RAMP : EMBER_RAMP;
 
-  // Walkable silhouette (128 grid). Cells are drawn with a small overlap to avoid seams.
+  // Walkable silhouette (128 grid). Row 0 is the bottom of the map.
   const sb = geo.bins;
   const sw = cssW / sb;
   const sh = cssH / sb;
@@ -85,18 +123,48 @@ function drawHeatmap(canvas: HTMLCanvasElement, geo: MapGeo, counts: CellCounts)
     ctx.fillRect(col * sw, cssH - (row + 1) * sh, sw + 0.5, sh + 0.5);
   }
 
-  // Cast cells (24 grid), square-root scale against the hottest cell.
   const gw = cssW / CAST_GRID;
   const gh = cssH / CAST_GRID;
-  for (const [idx, n] of counts.cells) {
-    const row = Math.floor(idx / CAST_GRID);
-    const col = idx % CAST_GRID;
-    const t = counts.max > 0 ? Math.sqrt(n / counts.max) : 0;
-    ctx.fillStyle = rgbaCss(rampAt(EMBER_RAMP, t));
-    ctx.fillRect(col * gw, cssH - (row + 1) * gh, gw, gh);
+  if (smooth) {
+    // Bilinear upsampling of the 24 x 24 cells, for display. Canvas y grows downwards, so row 0 goes to the bottom.
+    const off = document.createElement("canvas");
+    off.width = CAST_GRID;
+    off.height = CAST_GRID;
+    const octx = off.getContext("2d");
+    if (octx) {
+      const img = octx.createImageData(CAST_GRID, CAST_GRID);
+      for (const [idx, n] of counts.cells) {
+        const row = Math.floor(idx / CAST_GRID);
+        const col = idx % CAST_GRID;
+        const c = rampAt(ramp, cellT(n, counts.max, scale));
+        const o = ((CAST_GRID - 1 - row) * CAST_GRID + col) * 4;
+        img.data[o] = Math.round(c.r * 255);
+        img.data[o + 1] = Math.round(c.g * 255);
+        img.data[o + 2] = Math.round(c.b * 255);
+        img.data[o + 3] = Math.round(c.alpha * 255);
+      }
+      octx.putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(off, 0, 0, cssW, cssH);
+    }
+  } else {
+    for (const [idx, n] of counts.cells) {
+      const row = Math.floor(idx / CAST_GRID);
+      const col = idx % CAST_GRID;
+      ctx.fillStyle = rgbaCss(rampAt(ramp, cellT(n, counts.max, scale)));
+      ctx.fillRect(col * gw, cssH - (row + 1) * gh, gw, gh);
+    }
   }
 
-  // Count on the hottest cell, so the top value reads without the legend.
+  if (hatch) {
+    for (const [idx, s] of hatch) {
+      const row = Math.floor(idx / CAST_GRID);
+      const col = idx % CAST_GRID;
+      drawHatching(ctx, col * gw, cssH - (row + 1) * gh, gw, gh, s);
+    }
+  }
+
   if (counts.topCell >= 0) {
     const row = Math.floor(counts.topCell / CAST_GRID);
     const col = counts.topCell % CAST_GRID;
@@ -107,7 +175,6 @@ function drawHeatmap(canvas: HTMLCanvasElement, geo: MapGeo, counts: CellCounts)
     ctx.fillText(String(counts.max), (col + 0.5) * gw, cssH - (row + 0.5) * gh);
   }
 
-  // Site brackets. Site numbers come from plant counts (SITE 1 is the busiest).
   const toX = (u: number): number => u * cssW;
   const toY = (v: number): number => (1 - v) * cssH;
   const s = 10;

@@ -47,6 +47,12 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/* Running text stays at a readable measure everywhere, so no line runs past about 75 characters. */
+p {
+  max-width: 58ch;
+  text-wrap: pretty;
+}
+
 body {
   margin: 0;
   background: var(--ink-950);

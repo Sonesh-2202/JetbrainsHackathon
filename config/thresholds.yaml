@@ -33,6 +33,13 @@ operator:
   # (normalized map units), otherwise "passive". Only rounds with a plant have a defended site.
   forward_max_distance: 0.20
 
+sampling:
+  # A cast is "1hz" when its movement-sample gap (ms) is at least this value, "5hz" when below it.
+  # VCT Americas 2025 (Kickoff, Stage 1, Stage 2) has a 1000 ms median gap; other events ~200 ms.
+  rate_threshold_ms: 1000
+  # Minimum casts in each of the 1 Hz and 5 Hz subsets before a (team, map, side) pair is compared.
+  validation_min_casts: 30
+
 landing:
   # ASSUMED reach in game units (1 unit = 1 cm) for thrown or fired utility. Not measured from the
   # data; the feed has no landing points. Tune with care and label every landing as an estimate.

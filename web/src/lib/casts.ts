@@ -1,4 +1,4 @@
-import type { CellEntry } from "./data";
+﻿import type { CellEntry } from "./data";
 
 export interface CellCounts {
   /** Cell index (row * 24 + col, row 0 at the bottom) to summed count. */
@@ -37,3 +37,4 @@ export function countCells(
   }
   return { cells, total, max, topCell };
 }
+

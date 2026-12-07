@@ -235,6 +235,8 @@ def test_build_artifacts_merges_scans_and_finds_sites() -> None:
         site_band_near=0.12,
         site_band_mid=0.25,
         forward_max_distance=0.2,
+        rate_threshold_ms=1000,
+        validation_min_casts=30,
         landing_reach_units={"smoke": 1000.0},
     )
     scans = [
@@ -310,6 +312,8 @@ def _partial(series_id: str, teams: dict[str, dict]) -> dict[str, Any]:
         "events": 10,
         "first_at": f"2025-01-0{series_id}T00:00:00Z",
         "casts_joined": 0,
+        "series_rate": "1hz",
+        "mixed_casts": 0,
         "teams": teams,
     }
 

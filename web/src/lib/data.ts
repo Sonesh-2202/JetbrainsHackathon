@@ -1,7 +1,10 @@
 // Types for the aggregate JSON written by `python -m pipeline.cli build` (docs/aggregate-format.md).
-// Only the fields the style tile reads are typed here. The data layer in step 3 types the rest.
+// Every count here comes from the export. Nothing is computed in this file except by the caller.
 
 export type Side = "attacker" | "defender";
+export type Rate = "1hz" | "5hz" | "unknown";
+export type RateCounts = Record<Rate, number>;
+export type SubsetKey = "1hz" | "5hz" | "excl_1hz";
 export type Wilson = readonly [number, number];
 export type CellEntry = readonly [cell: number, count: number];
 
@@ -19,17 +22,64 @@ export interface UtilityRow {
   landing_clipped: number;
 }
 
-export interface TeamMapEntry {
+export interface UtilityClassRow {
+  side: Side;
+  class: string;
+  rounds_with: number;
+  rounds_available: number;
+  share: number;
+  wilson: Wilson;
+  low_sample: boolean;
+}
+
+export interface OperatorHolder {
+  player: string;
+  agent: string;
+  rounds: number;
+}
+
+export interface OperatorSide {
+  rounds: number;
+  bought: number;
+  buy_rate: number;
+  wilson: Wilson;
+  low_sample: boolean;
+  handoffs_in_round: number;
+  handoffs_between_rounds: number;
+  holders: OperatorHolder[];
+}
+
+export interface HoldMode {
+  forward: number;
+  passive: number;
+  samples: number;
+  share_forward: number | null;
+  wilson_forward: Wilson | null;
+  low_sample: boolean;
+}
+
+/** One map of one team, for one sampling subset. Same shape in `maps` and in `by_rate`. */
+export interface MapBody {
   rounds: Record<Side, number>;
   utility: UtilityRow[];
-  /** Keys: "side|agent|class|window". Values: [cell, count] pairs on the 24 x 24 grid. */
+  utility_by_class: UtilityClassRow[];
   grids: Record<string, CellEntry[]>;
+  landing_estimate: Record<string, CellEntry[]>;
+  operator: Partial<Record<Side, OperatorSide>>;
+  hold_grids: Record<string, CellEntry[]>;
+  hold_mode: Record<string, HoldMode>;
+  casts: number;
+  rate_counts: {
+    casts: RateCounts;
+    casts_by_side: Record<Side, RateCounts>;
+    rounds: Record<Side, RateCounts>;
+  };
 }
 
 export interface TeamFile {
   team_id: string;
   name: string;
-  mode: string;
+  mode: "self" | "opponent";
   coverage: {
     series: number;
     games: number;
@@ -42,8 +92,12 @@ export interface TeamFile {
     started_min: string;
     started_max: string;
     note: string;
+    series_by_rate: RateCounts;
+    rounds_by_rate: RateCounts;
+    casts_by_rate: RateCounts;
   };
-  maps: Record<string, TeamMapEntry>;
+  maps: Record<string, MapBody>;
+  by_rate: Record<SubsetKey, { maps: Record<string, MapBody> }>;
 }
 
 export interface Site {
@@ -55,7 +109,7 @@ export interface Site {
 }
 
 export interface MapGeo {
-  /** [min_x, min_y, max_x, max_y] in game units. */
+  /** [min_x, min_y, max_x, max_y] in game units (1 unit = 1 cm). */
   bounds: [number, number, number, number];
   /** Silhouette grid size (128). Walkable cells are row * bins + col, row 0 at the bottom. */
   bins: number;
@@ -71,8 +125,62 @@ export type MapsFile = Record<string, MapGeo>;
 export interface IndexFile {
   code_version: string;
   cache_key: string;
-  thresholds: { low_sample_rounds: number; wilson_z: number; grid_bins: number };
-  teams: { team_id: string; name: string; mode: string; file: string; rounds: number; series: number }[];
+  thresholds: {
+    low_sample_rounds: number;
+    wilson_z: number;
+    grid_bins: number;
+    window_edges: number[];
+    forward_max_distance: number;
+    rate_threshold_ms: number;
+    validation_min_casts: number;
+    landing_reach_units: Record<string, number>;
+  };
+  teams: {
+    team_id: string;
+    name: string;
+    mode: string;
+    file: string;
+    rounds: number;
+    series: number;
+    games: number;
+    casts: number;
+    casts_1hz: number;
+    low_rate_share: number;
+    /** Map names, most complete rounds first. */
+    maps: string[];
+    started_min: string;
+    started_max: string;
+  }[];
+}
+
+export interface ValidationRow {
+  team_id: string;
+  team_name: string;
+  map: string;
+  side: Side;
+  status: "ok" | "low_n" | "no_variance";
+  n_1hz: number;
+  n_5hz: number;
+  pearson_r: number | null;
+  tvd: number | null;
+  baseline_tvd_mean: number | null;
+  baseline_tvd_p95: number | null;
+  ratio: number | null;
+  top10_overlap: number | null;
+  hottest_cell_agrees: boolean | null;
+}
+
+export interface ValidationFile {
+  min_casts: number;
+  rows: ValidationRow[];
+  summary: {
+    pairs_tested: number;
+    pairs_ok: number;
+    median_r: number | null;
+    median_tvd: number | null;
+    median_ratio: number | null;
+    median_top10_overlap: number | null;
+  };
 }
 
 /** Fetches one file from web/public/data (produced by `npm run data:sync`). */

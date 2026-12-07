@@ -22,15 +22,16 @@ from pipeline.classcheck import (
     is_placeable_by_data,
     profile_slugs,
 )
+from pipeline.config import load_thresholds
 from pipeline.geometry import bin_points
 from pipeline.index import GameRow, games_for_team, load_val_games, series_ids
 from pipeline.io import feed_path, read_jsonl_zst, resolve_data_dir, supplement_path
+from pipeline.rates import RATE_1HZ, cast_rate
 from pipeline.utility import load_ability_classes
 from pipeline.validate import ValidationReport
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCRATCH = PROJECT_ROOT / "scratch"
-LOW_RATE_GAP_MS = 1000  # VCT Americas 2025 samples arrive about once per second
 
 
 def cmd_smoke(series_id: str) -> int:
@@ -180,6 +181,7 @@ def cmd_heatmap(team_id: str, map_name: str, side: str | None, bins: int, out_na
     games, valid_ids = _valid_val_games(data_dir)
     classes = load_ability_classes()
     team_games = [g for g in games_for_team(games, team_id) if g.map_name == map_name]
+    rate_threshold_ms = load_thresholds().rate_threshold_ms
     points: list[tuple[float, float]] = []
     rounds_total = 0
     low_rate_casts = 0
@@ -199,7 +201,7 @@ def cmd_heatmap(team_id: str, map_name: str, side: str | None, bins: int, out_na
             if side is not None and cast.side != side:
                 continue
             points.append((cast.u, cast.v))
-            if cast.frame_gap_ms is not None and cast.frame_gap_ms >= LOW_RATE_GAP_MS:
+            if cast_rate(cast.frame_gap_ms, rate_threshold_ms) == RATE_1HZ:
                 low_rate_casts += 1
     grid = bin_points(points, bins)
     SCRATCH.mkdir(exist_ok=True)
@@ -245,7 +247,6 @@ DEMO_TEAMS = (
 def cmd_build(teams: list[str], out: str, cache: str, workers: int) -> int:
     """Build the aggregates for the given team IDs. Output is binned counts and text only."""
     from pipeline.build import build
-    from pipeline.config import load_thresholds
 
     data_dir = resolve_data_dir()
     out_dir = (PROJECT_ROOT / out) if not Path(out).is_absolute() else Path(out)

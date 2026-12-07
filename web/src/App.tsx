@@ -1,0 +1,176 @@
+import { lazy, Suspense, useEffect } from "react";
+import { Shell, type Module } from "./components/Shell";
+import { Skeleton } from "./components/States";
+import viewStyles from "./views/Views.module.css";
+import { loadTeam } from "./lib/loader";
+import { mapsByRounds } from "./lib/selectors";
+import { navigate, parseHash, setQuery, useRoute, type Route } from "./router";
+
+const ScoutSelect = lazy(() => import("./views/ScoutSelect"));
+const UtilityView = lazy(() => import("./views/UtilityView"));
+const OperatorView = lazy(() => import("./views/OperatorView"));
+const MethodView = lazy(() => import("./views/MethodView"));
+const PrintView = lazy(() => import("./views/PrintView"));
+const StyleguideView = lazy(() => import("./views/StyleguideView"));
+const CreditsView = lazy(() => import("./views/CreditsView"));
+const LandingView = lazy(() => import("./views/LandingView"));
+
+export const SELF_TEAMS = ["79", "3429"];
+
+type Screen =
+  | { kind: "landing" }
+  | { kind: "scout" }
+  | { kind: "utility"; team: string; map: string }
+  | { kind: "operator"; team: string; map: string }
+  | { kind: "mirror"; team: string; map: string | null }
+  | { kind: "method" }
+  | { kind: "print"; team: string }
+  | { kind: "styleguide" }
+  | { kind: "credits" }
+  | { kind: "notfound" };
+
+export function resolve(route: Route): Screen {
+  const p = route.path;
+  if (p.length === 0) return { kind: "landing" };
+  if (p[0] === "app" && p.length === 1) return { kind: "scout" };
+  if (p[0] === "app" && p[1] === "mirror" && p.length === 3) {
+    return { kind: "mirror", team: p[2], map: route.query.get("map") };
+  }
+  if (p[0] === "app" && p.length === 4 && (p[3] === "utility" || p[3] === "operator")) {
+    return { kind: p[3], team: p[1], map: p[2] };
+  }
+  if (p[0] === "method" && p.length === 1) return { kind: "method" };
+  if (p[0] === "print" && p.length === 2) return { kind: "print", team: p[1] };
+  if (p[0] === "styleguide" && p.length === 1) return { kind: "styleguide" };
+  if (p[0] === "credits" && p.length === 1) return { kind: "credits" };
+  return { kind: "notfound" };
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
+}
+
+/**
+ * Keyboard shortcuts. Every action changes the URL or navigates, so the state is shareable and the
+ * same keys work after a reload. Keys are ignored while typing in a field.
+ */
+function useShortcuts(screen: Screen, route: Route): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key;
+      const inApp = screen.kind === "utility" || screen.kind === "operator";
+      if (k === "1") navigate("#/app");
+      else if (k === "2" && inApp) navigate(`#/app/${(screen as { team: string }).team}/${(screen as { map: string }).map}/utility`);
+      else if (k === "3" && inApp) navigate(`#/app/${(screen as { team: string }).team}/${(screen as { map: string }).map}/operator`);
+      else if (k === "4") navigate(`#/app/mirror/${SELF_TEAMS[0]}`);
+      else if (k === "5") navigate("#/method");
+      else if ((k === "[" || k === "]") && (inApp || screen.kind === "mirror")) {
+        const team = (screen as { team: string }).team;
+        const current = screen.kind === "mirror" ? route.query.get("map") : (screen as { map: string }).map;
+        void loadTeam(team).then((t) => {
+          const maps = mapsByRounds(t);
+          if (maps.length === 0) return;
+          const at = Math.max(0, maps.indexOf(current ?? maps[0]));
+          const next = maps[(at + (k === "]" ? 1 : maps.length - 1)) % maps.length];
+          if (screen.kind === "mirror") setQuery({ map: next });
+          else navigate(`#/app/${team}/${next}/${screen.kind}${route.query.toString() ? `?${route.query}` : ""}`);
+        });
+      } else if ((k === "a" || k === "A" || k === "d" || k === "D") && inApp) {
+        setQuery({ side: k.toLowerCase() === "a" ? "attacker" : "defender" });
+      } else if (k === " " && (inApp || screen.kind === "mirror")) {
+        e.preventDefault();
+        setQuery({ play: route.query.get("play") === "1" ? null : "1" });
+      } else if ((k === "z" || k === "Z") && (inApp || screen.kind === "mirror")) {
+        setQuery({ view: route.query.get("view") === "estimate" ? null : "estimate" });
+      } else if (k === "?") {
+        setQuery({ help: route.query.get("help") === "1" ? null : "1" });
+      } else if (k === "Escape" && route.query.get("help") === "1") {
+        setQuery({ help: null });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [screen, route]);
+}
+
+function Loading() {
+  return (
+    <div style={{ padding: "var(--space-5)" }}>
+      <Skeleton />
+    </div>
+  );
+}
+
+export default function App() {
+  const route = useRoute();
+  const screen = resolve(route);
+  useShortcuts(screen, route);
+
+  if (screen.kind === "landing") {
+    return (
+      <Suspense fallback={<Loading />}>
+        <LandingView />
+      </Suspense>
+    );
+  }
+  if (screen.kind === "print") {
+    return (
+      <Suspense fallback={<Loading />}>
+        <PrintView teamId={screen.team} />
+      </Suspense>
+    );
+  }
+  if (screen.kind === "styleguide") {
+    return (
+      <div className={viewStyles.standalone}>
+        <Suspense fallback={<Loading />}>
+          <StyleguideView />
+        </Suspense>
+      </div>
+    );
+  }
+  if (screen.kind === "credits") {
+    return (
+      <div className={viewStyles.standalone}>
+        <Suspense fallback={<Loading />}>
+          <CreditsView />
+        </Suspense>
+      </div>
+    );
+  }
+
+  const module: Module | null =
+    screen.kind === "scout" || screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror" || screen.kind === "method"
+      ? screen.kind
+      : null;
+  const teamId = screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror" ? screen.team : null;
+  const mapName = screen.kind === "utility" || screen.kind === "operator" ? screen.map : null;
+
+  let body;
+  if (screen.kind === "scout") body = <ScoutSelect />;
+  else if (screen.kind === "utility") body = <UtilityView teamId={screen.team} map={screen.map} />;
+  else if (screen.kind === "operator") body = <OperatorView teamId={screen.team} map={screen.map} />;
+  else if (screen.kind === "mirror") body = <UtilityView teamId={screen.team} map={screen.map} mirror />;
+  else if (screen.kind === "method") body = <MethodView />;
+  else body = <p className="mono">Nothing at this address. Try the scout select (1).</p>;
+
+  return (
+    <Shell
+      module={module}
+      teamId={teamId}
+      map={mapName}
+      team={null}
+      side={route.query.get("side")}
+      route={route}
+      mirror={screen.kind === "mirror"}
+    >
+      <Suspense fallback={<Loading />}>{body}</Suspense>
+    </Shell>
+  );
+}
+
+// Used by tests and the navigation helpers.
+export { parseHash };

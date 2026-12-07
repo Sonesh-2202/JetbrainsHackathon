@@ -1,0 +1,28 @@
+.skeleton,
+.box {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  background: var(--ink-900);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.bar {
+  display: block;
+  height: 12px;
+  background: var(--ink-800);
+}
+
+.body {
+  max-width: 60ch;
+  color: var(--bone-100);
+}
+
+.error {
+  border-color: var(--caution);
+}
+
+.error .label {
+  color: var(--caution);
+}

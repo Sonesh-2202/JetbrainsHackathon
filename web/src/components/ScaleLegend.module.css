@@ -1,0 +1,34 @@
+.legend {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-small);
+  color: var(--bone-400);
+}
+
+.bar {
+  height: 10px;
+  border: 1px solid var(--rule);
+}
+
+.caption {
+  font-size: var(--fs-micro);
+  line-height: 1.6;
+  color: var(--bone-400);
+}
+
+@media (max-width: 480px) {
+  .row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .row > span:last-child {
+    grid-column: 1 / -1;
+  }
+}

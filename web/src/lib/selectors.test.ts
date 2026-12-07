@@ -1,0 +1,62 @@
+// Real-data checks for the selectors. Skipped when web/public/data is not built.
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { cellCounts, rowView, type RateMode } from "./selectors.ts";
+import type { TeamFile } from "./data.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const load = (id: string): TeamFile | null => {
+  const path = join(here, "..", "..", "public", "data", "teams", `${id}.json`);
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf-8")) as TeamFile) : null;
+};
+
+test("the approved tile pattern: Viper placeable, Haven, defense (FlyQuest Red)", (t) => {
+  const team = load("52324");
+  if (!team) return t.skip("web/public/data not built");
+  const row = rowView(team, "haven", "all", "defender", "viper", "placeable", 8);
+  assert.equal(row.count, 88);
+  assert.equal(row.of, 141);
+  assert.equal(row.casts, 109);
+  const body = team.maps.haven;
+  const counts = cellCounts(body, "cast", "defender", "viper", "placeable", "all");
+  assert.equal(counts.total, 109, "grid total equals row casts");
+  assert.equal(counts.max, 73, "hottest cell");
+  assert.equal(counts.cells.size, 21, "cells with casts");
+  assert.ok(Math.abs(row.wilson[0] - 0.5419) < 1e-4 && Math.abs(row.wilson[1] - 0.6998) < 1e-4);
+});
+
+test("Exclude 1 Hz: every row's rounds split exactly into the 1 Hz part and the rest", (t) => {
+  const team = load("79");
+  if (!team) return t.skip("web/public/data not built");
+  const body = team.maps.lotus;
+  let checked = 0;
+  for (const row of body.utility) {
+    const all = rowView(team, "lotus", "all" satisfies RateMode, row.side, row.agent, row.class, 8);
+    const excl = rowView(team, "lotus", "excl1hz", row.side, row.agent, row.class, 8);
+    assert.equal(all.count, excl.count + all.oneHz, `${row.side} ${row.agent} ${row.class}: rounds`);
+    assert.equal(all.of, excl.of + all.oneHzOf, `${row.side}: denominator`);
+    checked += 1;
+  }
+  assert.ok(checked > 10, `only ${checked} rows checked`);
+});
+
+test("class-level rows also split exactly (distinct rounds per class)", (t) => {
+  const team = load("79");
+  if (!team) return t.skip("web/public/data not built");
+  for (const row of team.maps.lotus.utility_by_class) {
+    const all = rowView(team, "lotus", "all", row.side, null, row.class, 8);
+    const excl = rowView(team, "lotus", "excl1hz", row.side, null, row.class, 8);
+    assert.equal(all.count, excl.count + all.oneHz, `${row.side} ${row.class}`);
+  }
+});
+
+test("the 1 Hz share on Cloud9 is series-based (75.8 percent of casts)", (t) => {
+  const team = load("79");
+  if (!team) return t.skip("web/public/data not built");
+  const share = team.coverage.casts_by_rate["1hz"] / team.coverage.casts;
+  assert.ok(Math.abs(share - 0.758) < 0.001, `share ${share}`);
+  assert.equal(team.coverage.low_rate_casts, team.coverage.casts_by_rate["1hz"]);
+});

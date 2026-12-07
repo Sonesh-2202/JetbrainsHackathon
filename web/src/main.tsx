@@ -1,9 +1,9 @@
-import { StrictMode } from "react";
+﻿import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/fonts";
 import "./styles/global.css";
 import { injectColorTokens } from "./styles/tokens";
-import { StyleTile } from "./styletile/StyleTile";
+import App from "./App";
 
 injectColorTokens();
 
@@ -14,6 +14,7 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <StyleTile />
+    <App />
   </StrictMode>,
 );
+

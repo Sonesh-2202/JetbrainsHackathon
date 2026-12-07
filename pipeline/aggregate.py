@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import statistics
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -28,16 +29,29 @@ from pipeline.io import feed_path, read_jsonl_zst
 from pipeline.landing import estimate_landing
 from pipeline.mapdata import PLANT_EVENT, MapArtifacts
 from pipeline.operator import OPERATOR_ITEM, OperatorTracker, classify_hold, holders_in_state
+from pipeline.rates import (
+    EXCL_1HZ,
+    RATE_1HZ,
+    RATE_5HZ,
+    RATE_UNKNOWN,
+    RATES,
+    additivity_errors,
+    mixed_count,
+    series_rate,
+)
 from pipeline.replay import effective_events, game_id_of
 from pipeline.rounds import Round, parse_time
 from pipeline.utility import Cast
 
-CODE_VERSION = "phase2-1"
+# phase3-1: per-rate subsets, rounds and casts split by rate. Older cached partials are not reused.
+CODE_VERSION = "phase3-2"
 PARTIAL_KEYS = (
     "rounds",
+    "rounds_by_rate",
     "games",
     "patch_games",
     "casts",
+    "casts_by_rate",
     "rounds_with",
     "rounds_with_class",
     "grid",
@@ -53,7 +67,8 @@ PARTIAL_KEYS = (
 )
 
 
-def _new_team() -> dict[str, Any]:
+def new_team() -> dict[str, Any]:
+    """An empty per-team count object with every key that partials and merges use."""
     return {key: {} for key in PARTIAL_KEYS} | {"low_rate_casts": 0, "casts_total": 0}
 
 
@@ -123,13 +138,22 @@ def process_series(
     round_by_key = {(r.game_id, r.number): r for r in rounds}
     feed = feed_path(data_dir, series_id)
 
-    teams: dict[str, dict[str, Any]] = {t: _new_team() for t in sorted(subject_teams)}
+    # The series rate uses every cast in the series, not only the subject teams' casts.
+    threshold = thresholds.rate_threshold_ms
+    gaps = [c.frame_gap_ms for c in analysis.casts if c.frame_gap_ms is not None]
+    rate = series_rate(gaps, threshold)
+    mixed = mixed_count(gaps, rate, threshold)
+    gap_median = statistics.median(gaps) if gaps else None
+
+    teams: dict[str, dict[str, Any]] = {t: new_team() for t in sorted(subject_teams)}
     # Round denominators: every complete round counts once for each subject team on its side.
     team_games: dict[str, set[str]] = defaultdict(set)
     for r in complete:
         for team, side in r.sides.items():
             if team in teams and r.map_name:
-                _bump(teams[team]["rounds"], f"{r.map_name}|{side}")
+                key = f"{r.map_name}|{side}"
+                _bump(teams[team]["rounds"], key)
+                _bump(teams[team]["rounds_by_rate"], f"{key}|{rate}")
                 team_games[team].add(r.game_id)
     for team, game_ids in team_games.items():
         data = teams[team]
@@ -308,6 +332,7 @@ def process_series(
             rounds_seen,
             rounds_seen_class,
             team,
+            rate,
         )
 
     for (team, key), round_keys in rounds_seen.items():
@@ -328,6 +353,10 @@ def process_series(
         "events": event_count,
         "first_at": first_at,
         "casts_joined": analysis.join.kept,
+        "series_rate": rate,
+        "gap_median_ms": gap_median,
+        "casts_with_gap": len(gaps),
+        "mixed_casts": mixed,
         "teams": teams,
     }
 
@@ -343,14 +372,21 @@ def _emit_cast(
     rounds_seen: dict[tuple[str, str], set[tuple[str, int]]],
     rounds_seen_class: dict[tuple[str, str], set[tuple[str, int]]],
     team: str,
+    rate: str,
 ) -> None:
+    """Count one utility cast. `rate` is the sampling rate of the cast's series.
+
+    The rate belongs to the series, not to the cast: a cast's own frame gap jitters around the
+    series spacing (a 1 Hz series has gaps below 1000 ms too), so a per-cast cut mislabels casts.
+    """
     agent = characters.get(cast.player_id or "", "unknown")
     window = time_bucket(cast.time_in_round, edges)
     base = f"{cast.map_name}|{cast.side}|{agent}|{cast.ability_class}"
     round_key = (cast.game_id, cast.round_number)
     team_data["casts_total"] += 1
-    if cast.frame_gap_ms is not None and cast.frame_gap_ms >= 1000:
+    if rate == RATE_1HZ:
         team_data["low_rate_casts"] += 1
+    _bump(team_data["casts_by_rate"], f"{cast.map_name}|{cast.side}|{rate}")
     _bump(team_data["casts"], f"{base}|{window}|{cast.player_id or 'unknown'}")
     cell = cell_index(cast.u, cast.v, bins)
     if cell is not None:
@@ -398,8 +434,30 @@ def merge_counts(target: dict[str, Any], source: dict[str, Any]) -> dict[str, An
     return target
 
 
+_DATE_KEYS = ("started_min", "started_max")
+
+
+def _add_team(target: dict[str, Any], source: dict[str, Any]) -> None:
+    """Add one team's counts into `target`. Start dates keep the earliest min and latest max."""
+    merge_counts(target, {k: v for k, v in source.items() if k not in _DATE_KEYS})
+    if source.get("started_min"):
+        target["started_min"] = min(
+            target.get("started_min") or source["started_min"], source["started_min"]
+        )
+    if source.get("started_max"):
+        target["started_max"] = max(
+            target.get("started_max") or source["started_max"], source["started_max"]
+        )
+
+
 def merge_series(partials: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    """Merge series partials into one object per team, plus coverage."""
+    """Merge series partials into per-team totals, per-rate subsets, and coverage.
+
+    `teams[team]` holds the all-rate totals. `rates[team]` holds one subset per series rate
+    ("1hz", "5hz", "unknown"), each summing only the series of that rate. `excl_1hz` is built
+    afterwards as 5hz plus unknown. Each series goes into exactly one subset, so the subsets add
+    up to the totals (see `rate_identity_errors`).
+    """
     merged: dict[str, Any] = {
         "series": [],
         "games": 0,
@@ -409,9 +467,18 @@ def merge_series(partials: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "first_at": None,
         "patches": set(),
         "teams": {},
+        "rates": {},
+        "series_rates": {},
+        "mixed_casts": 0,
     }
     for partial in partials:
-        merged["series"].append(partial["series_id"])
+        series_id = partial["series_id"]
+        rate = partial["series_rate"]
+        if rate not in RATES:
+            raise ValueError(f"series {series_id}: unknown series_rate {rate!r}")
+        merged["series"].append(series_id)
+        merged["series_rates"][series_id] = rate
+        merged["mixed_casts"] += partial["mixed_casts"]
         merged["games"] += len(partial["games"])
         merged["rounds"] += partial["rounds"]
         merged["events"] += partial["events"]
@@ -422,17 +489,34 @@ def merge_series(partials: Iterable[dict[str, Any]]) -> dict[str, Any]:
             merged["first_at"] = partial["first_at"]
         merged["patches"].update(partial["game_patches"])
         for team, data in partial["teams"].items():
-            started_min = data.pop("started_min", None)
-            started_max = data.pop("started_max", None)
-            target = merged["teams"].setdefault(team, _new_team())
-            merge_counts(target, data)
-            if started_min:
-                target["started_min"] = min(target.get("started_min") or started_min, started_min)
-            if started_max:
-                target["started_max"] = max(target.get("started_max") or started_max, started_max)
+            _add_team(merged["teams"].setdefault(team, new_team()), data)
+            subsets = merged["rates"].setdefault(team, {r: new_team() for r in RATES})
+            _add_team(subsets[rate], data)
+    for subsets in merged["rates"].values():
+        excl = new_team()
+        _add_team(excl, subsets[RATE_5HZ])
+        _add_team(excl, subsets[RATE_UNKNOWN])
+        subsets[EXCL_1HZ] = excl
     merged["patches"] = sorted(merged["patches"])
     merged["series"] = sorted(merged["series"], key=int)
     return merged
+
+
+def rate_identity_errors(merged: dict[str, Any]) -> dict[str, list[str]]:
+    """Per team, the additivity mismatches between totals and rate subsets. Empty means it holds.
+
+    Checks every numeric value and nested count key: all == 1hz + excl_1hz, and
+    excl_1hz == 5hz + unknown.
+    """
+    errors: dict[str, list[str]] = {}
+    for team, total in merged["teams"].items():
+        subsets = merged["rates"][team]
+        found = additivity_errors(total, [subsets[RATE_1HZ], subsets[EXCL_1HZ]])
+        found += additivity_errors(
+            subsets[EXCL_1HZ], [subsets[RATE_5HZ], subsets[RATE_UNKNOWN]], "excl_1hz"
+        )
+        errors[team] = found
+    return errors
 
 
 def cache_key(thresholds: Thresholds, teams: Iterable[str], artifact_digest: str) -> str:

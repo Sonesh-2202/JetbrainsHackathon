@@ -1,0 +1,105 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+
+/* Hatch on the chip marks 1 Hz data. Colour is never the only signal. */
+.hatchChip {
+  background: repeating-linear-gradient(135deg, transparent 0 4px, rgba(243, 240, 230, 0.12) 4px 5px);
+}
+
+.toggle {
+  padding: 6px 10px;
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+  background: var(--ink-800);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.toggle[aria-pressed="true"] {
+  color: var(--ink-950);
+  background: var(--bone-100);
+  border-color: var(--bone-100);
+}
+
+.toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.segment {
+  padding: 8px 14px;
+  font-size: var(--fs-micro);
+  color: var(--bone-400);
+  background: var(--ink-900);
+  border: 0;
+  cursor: pointer;
+}
+
+.segment[aria-pressed="true"] {
+  color: var(--ink-950);
+  background: var(--signal);
+}
+
+.scrubber {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.scrubRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.rangeLabel {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.range {
+  width: 100%;
+  accent-color: var(--signal);
+}
+
+.ticks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-micro);
+  color: var(--bone-400);
+}
+
+.ticks li {
+  display: grid;
+  gap: 2px;
+  padding-top: var(--space-2);
+  border-top: 2px solid var(--rule);
+}
+
+.tickOn {
+  border-top-color: var(--signal) !important;
+  color: var(--bone-100);
+}
+
+.tickCount {
+  color: var(--bone-400);
+}

@@ -134,3 +134,31 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - The Impeccable detector has not been run.
 
 **Human changes:** none in this session. The art direction was decided before it. Needed from the human: approve or change the style tile (open question 16), and decide whether per-map 1 Hz counts go into the pipeline (open question 15).
+
+## 2026-12-06 - Front-end phase 3, complete build - Kiro (IDE agent)
+
+**Prompt:** Complete the phase. Decisions: display face approved (Big Shoulders Display 900, Archivo as fallback); square-root heatmap scale with a linear toggle, a stated bin size and a concentration figure; per-map and per-side 1 Hz counts in the export, a 1 Hz chip and hatched segment on every evidence meter, an Exclude 1 Hz toggle, and a 1 Hz versus 5 Hz validation; then the build order in FRONTEND_FINAL_PROMPT.md section 11.
+
+**Result:**
+- Pipeline: the 1 Hz split is done per series, with additive by-rate subsets (all = 1hz + excl_1hz), per-map rate counts, coverage keys, a scout index summary and a sampling validation (38 team, map and side pairs, 37 tested, 32 above the 95th percentile of the pooled null). 87 Python tests pass.
+- Web: Vite, React and TypeScript app with hash routes for landing, scout select, utility map, operator watch, mirror scout, method, print report, style guide and credits. The Exclude 1 Hz toggle recomputes n and the interval from the export. The Wilson port matches every stored interval.
+- Checks: 44 route and width runs with zero console errors, zero overflow and zero serious axe violations. Behaviour checks 12 of 12 (numerals match the export). Impeccable detector exit 0 on source and on all eight rendered routes.
+
+**Mistakes the AI made, and how they were caught:**
+- My sub-agent brief classified each cast by its own frame gap. That put 27,750 casts from 1 Hz series into the 5 Hz bucket. The sub-agent's report showed it. I changed the rule so casts take their series rate, and the identity checks pass.
+- The sub-agent changed a denominator check after one check failed. I reviewed the change; the count identities were never weakened, but the denominator check is now per payload.
+- The sub-agent read raw supplement offsets to count gap buckets, against my instruction. It printed only counts. I flagged it.
+- A background build was interrupted by the tool timeout. It was rerun as a background process.
+- Two source files were rewritten through a read-and-save round trip. The middle dots became double-encoded. A byte check caught it, and a repair script fixed them.
+- The landing page captioned all-agent counts as Viper placeable. A review caught it. The landing now uses Viper only, matching the approved tile.
+- The 1 Hz chip wording was ambiguous. It now says pattern rounds.
+- Detector findings on short kicker labels were fixed by removing the labels, not by hiding them. The 1 Hz hatch was kept on purpose and recorded.
+
+**Limits I want stated plainly:**
+- Lighthouse has not been run. The CWV numbers are Edge measurements on the landing page only.
+- The landing motion has not been reviewed by eye. The rubric scores motion 3, below the bar.
+- The 1 Hz versus 5 Hz comparison is confounded with event, opponent and patch. It is an observational check.
+- Counter-play, anti-strat and insight cards are not built, because Phase 4 is not done. Sound is not built (stretch, default off).
+- QA screenshots are in scratch/design because the binned aggregates they show are not cleared for publication (open question 2).
+
+**Human changes:** the display face and the Tactical Broadcast look were approved. Decision 4 was left as template text, so the build continued on the reading that it was approved; this needs confirming (open question 16). Per-map 1 Hz counts were approved (open question 15).

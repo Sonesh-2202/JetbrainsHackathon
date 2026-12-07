@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import defaultdict
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -20,15 +21,19 @@ from pipeline.aggregate import (
     artifact_digest,
     cache_key,
     merge_series,
+    new_team,
     process_series,
+    rate_identity_errors,
 )
 from pipeline.config import Thresholds
 from pipeline.index import GameRow, load_val_games
 from pipeline.io import feed_path
 from pipeline.mapdata import MapArtifacts, build_artifacts, save_artifacts, scan_series
+from pipeline.rates import BY_RATE_KEYS, EXCL_1HZ, RATES
 from pipeline.stats import is_low_sample, share, wilson_interval
 
 SELF_TEAMS = {"79": "Cloud9", "3429": "Cloud9 GC"}
+SIDES = ("attacker", "defender")
 
 
 def _pass1_task(args: tuple[str, str, frozenset[str], int]) -> dict[str, Any]:
@@ -166,8 +171,25 @@ def build(
     )
 
     merged = merge_series(partials)
+    _log_rates(merged, log)
+    errors = rate_identity_errors(merged)
+    for team in sorted(errors):
+        log(f"identity {team}: {'PASS' if not errors[team] else 'FAIL'}")
+    failed = {team: found[:3] for team, found in errors.items() if found}
+    if failed:
+        raise RuntimeError(f"rate identity failed, nothing exported. First errors: {failed}")
     export(out_dir, merged, artifacts, thresholds, names, teams, key)
     return report
+
+
+def _log_rates(merged: dict[str, Any], log: Any) -> None:
+    series_by_rate = {r: 0 for r in RATES}
+    for rate in merged["series_rates"].values():
+        series_by_rate[rate] += 1
+    log(
+        f"series by rate: {series_by_rate}; mixed casts: {merged['mixed_casts']} "
+        f"(over {len(merged['series_rates'])} series)"
+    )
 
 
 def _team_names(games: list[GameRow]) -> dict[str, str]:
@@ -205,17 +227,36 @@ def export(
         data = merged["teams"].get(team)
         if data is None:
             continue
-        payload = export_team(team, names.get(team, team), data, merged, thresholds)
+        payload = export_team(
+            team,
+            names.get(team, team),
+            data,
+            merged,
+            thresholds,
+            rates=merged["rates"].get(team),
+        )
         path = teams_dir / f"{team}.json"
         path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        coverage = payload["coverage"]
+        # Summary for the scout list, so it needs no team file. Maps ranked by complete rounds.
+        ranked_maps = sorted(
+            payload["maps"], key=lambda m: -sum(payload["maps"][m]["rounds"].values())
+        )
         index["teams"].append(
             {
                 "team_id": team,
                 "name": payload["name"],
                 "mode": payload["mode"],
                 "file": f"teams/{team}.json",
-                "rounds": payload["coverage"]["rounds"],
-                "series": payload["coverage"]["series"],
+                "rounds": coverage["rounds"],
+                "series": coverage["series"],
+                "games": coverage["games"],
+                "casts": coverage["casts"],
+                "casts_1hz": coverage["casts_by_rate"]["1hz"],
+                "low_rate_share": coverage["low_rate_share"],
+                "maps": ranked_maps,
+                "started_min": coverage["started_min"],
+                "started_max": coverage["started_max"],
             }
         )
     (out_dir / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
@@ -227,13 +268,94 @@ def export_team(
     data: dict[str, Any],
     merged: dict[str, Any],
     thresholds: Thresholds,
+    rates: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Shape one team's merged counts into the JSON the web app reads."""
+    """Shape one team's merged counts into the JSON the web app reads.
+
+    `data` holds the all-rate totals. `rates` holds the subsets from merge_series, keyed "1hz",
+    "5hz", "unknown" and "excl_1hz". A missing subset counts as empty.
+    """
     z = thresholds.wilson_z
     low_n = thresholds.low_sample_rounds
+    subsets = {key: (rates or {}).get(key) or new_team() for key in (*RATES, EXCL_1HZ)}
     casts_total = data.get("casts_total", 0)
     low_rate = data.get("low_rate_casts", 0)
     low_lo, low_hi = wilson_interval(low_rate, casts_total, z)
+
+    team_rounds = sum(data["rounds"].values())  # one count per round this team played
+    patches = sorted(p for p in data.get("patch_games", {}) if p)
+    return {
+        "team_id": team,
+        "name": name,
+        "mode": "self" if team in SELF_TEAMS else "opponent",
+        "coverage": {
+            "series": data.get("series", 0),
+            "games": len(data.get("games", {})),
+            "rounds": team_rounds,
+            "casts": casts_total,
+            "low_rate_casts": low_rate,
+            "low_rate_share": share(low_rate, casts_total),
+            "low_rate_wilson": [round(low_lo, 4), round(low_hi, 4)],
+            "series_by_rate": {r: subsets[r].get("series", 0) for r in RATES},
+            "rounds_by_rate": {r: sum(subsets[r]["rounds"].values()) for r in RATES},
+            "casts_by_rate": _casts_by_rate(data),
+            "patches": patches,
+            "started_min": data.get("started_min"),
+            "started_max": data.get("started_max"),
+            "note": "Rounds count each complete round once per team on its side. Low-rate casts "
+            "come from 1 Hz movement samples (VCT Americas 2025).",
+        },
+        "maps": build_maps(data, z, low_n),
+        "by_rate": {key: {"maps": build_maps(subsets[key], z, low_n)} for key in BY_RATE_KEYS},
+    }
+
+
+def _casts_by_rate(data: dict[str, Any]) -> dict[str, int]:
+    """Team casts by each cast's own rate, summed over maps and sides."""
+    counts = dict.fromkeys(RATES, 0)
+    for key, n in data.get("casts_by_rate", {}).items():
+        counts[key.rsplit("|", 1)[1]] += n
+    return counts
+
+
+def _rate_counts(data: dict[str, Any], map_names: set[str]) -> dict[str, dict[str, Any]]:
+    """Per map: casts by the cast's own rate, casts by side, and rounds by side and series rate.
+
+    Every rate key is always present (0 when empty), so the rates of one map add up to its total.
+    """
+
+    def zero_rates() -> dict[str, int]:
+        return dict.fromkeys(RATES, 0)
+
+    casts: dict[str, dict[str, int]] = defaultdict(zero_rates)
+    casts_side: dict[str, dict[str, dict[str, int]]] = defaultdict(lambda: defaultdict(zero_rates))
+    rounds: dict[str, dict[str, dict[str, int]]] = defaultdict(lambda: defaultdict(zero_rates))
+    for key, n in data.get("casts_by_rate", {}).items():
+        map_name, side, rate = key.split("|")
+        casts[map_name][rate] += n
+        casts_side[map_name][side][rate] += n
+        map_names.add(map_name)
+    for key, n in data.get("rounds_by_rate", {}).items():
+        map_name, side, rate = key.split("|")
+        rounds[map_name][side][rate] += n
+        map_names.add(map_name)
+
+    out: dict[str, dict[str, Any]] = {}
+    for map_name in sorted(map_names):
+        sides = sorted(set(SIDES) | set(casts_side[map_name]) | set(rounds[map_name]))
+        out[map_name] = {
+            "casts": dict(casts[map_name]),
+            "casts_by_side": {side: dict(casts_side[map_name][side]) for side in sides},
+            "rounds": {side: dict(rounds[map_name][side]) for side in sides},
+        }
+    return out
+
+
+def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
+    """Per-map blocks from one set of counts.
+
+    The all-rate maps and each rate subset are built here, so they always have the same keys.
+    """
     maps: dict[str, Any] = {}
 
     def map_block(map_name: str) -> dict[str, Any]:
@@ -349,25 +471,6 @@ def export_team(
                 }
             )
 
-    team_rounds = sum(data["rounds"].values())  # one count per round this team played
-    patches = sorted(p for p in data.get("patch_games", {}) if p)
-    return {
-        "team_id": team,
-        "name": name,
-        "mode": "self" if team in SELF_TEAMS else "opponent",
-        "coverage": {
-            "series": data.get("series", 0),
-            "games": len(data.get("games", {})),
-            "rounds": team_rounds,
-            "casts": casts_total,
-            "low_rate_casts": low_rate,
-            "low_rate_share": share(low_rate, casts_total),
-            "low_rate_wilson": [round(low_lo, 4), round(low_hi, 4)],
-            "patches": patches,
-            "started_min": data.get("started_min"),
-            "started_max": data.get("started_max"),
-            "note": "Rounds count each complete round once per team on its side. Low-rate casts "
-            "come from 1 Hz movement samples (VCT Americas 2025).",
-        },
-        "maps": maps,
-    }
+    for map_name, rate_counts in _rate_counts(data, set(maps)).items():
+        map_block(map_name)["rate_counts"] = rate_counts
+    return maps

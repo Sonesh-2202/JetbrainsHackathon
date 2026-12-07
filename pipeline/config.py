@@ -24,6 +24,8 @@ class Thresholds:
     site_band_near: float
     site_band_mid: float
     forward_max_distance: float
+    rate_threshold_ms: int
+    validation_min_casts: int
     landing_reach_units: dict[str, float] = field(default_factory=dict)
 
 
@@ -40,9 +42,14 @@ def parse_thresholds(config: dict[str, Any]) -> Thresholds:
     geometry = _section(config, "geometry")
     operator = _section(config, "operator")
     landing = _section(config, "landing")
+    sampling = _section(config, "sampling")
     edges = tuple(float(e) for e in windows["window_edges"])
     if list(edges) != sorted(edges) or len(edges) != 2:
         raise ValueError("window_edges must be two ascending numbers, e.g. [20, 40]")
+    rate_threshold_ms = int(sampling["rate_threshold_ms"])
+    validation_min_casts = int(sampling["validation_min_casts"])
+    if rate_threshold_ms <= 0 or validation_min_casts <= 0:
+        raise ValueError("sampling.rate_threshold_ms and validation_min_casts must be positive")
     return Thresholds(
         low_sample_rounds=int(sample["low_sample_rounds"]),
         wilson_z=float(sample["wilson_z"]),
@@ -55,6 +62,8 @@ def parse_thresholds(config: dict[str, Any]) -> Thresholds:
         site_band_near=float(geometry["site_band_near"]),
         site_band_mid=float(geometry["site_band_mid"]),
         forward_max_distance=float(operator["forward_max_distance"]),
+        rate_threshold_ms=rate_threshold_ms,
+        validation_min_casts=validation_min_casts,
         landing_reach_units={str(k): float(v) for k, v in landing["reach_units"].items()},
     )
 

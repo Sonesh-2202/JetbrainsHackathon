@@ -38,7 +38,7 @@ Across the 60-series sample, 285 `in_grid` supplement rows point to feed events 
 Command: `python -m pipeline.cli heatmap --team 79 --map lotus --bins 12`
 
 - 4,963 cast positions over 289 rounds on Lotus where Cloud9 played (denominator).
-- 2,799 of those casts (56%) come from 1 Hz movement samples. The UI must show this flag.
+- Phase 1 counted 2,799 of 4,963 casts from 1 Hz samples, using a per-cast gap rule. That rule is superseded. The series rule in the phase 3 build gives 3714 of 4963 Cloud9 casts on Lotus at 1 Hz (all maps, all sides, full build). The UI must show this flag.
 - Output: `scratch/heatmap_c9_lotus_both.json` and `.png` (gitignored). The PNG is a visual check only, and the coordinate frame is not verified against the in-game minimap.
 
 ## Ability class check
@@ -111,8 +111,73 @@ Cloud9 on Lotus is 4 of 289 rounds. Every freezetime-end snapshot in the 13 Clou
 - Hold-mode shares use event snapshots as the denominator, not rounds.
 - 2,799 of 4,963 Cloud9 Lotus casts come from 1 Hz samples (VCT Americas 2025). The UI must flag them.
 
+## Sampling validation (1 Hz vs 5 Hz)
+
+Question: at the 24 x 24 bin size, do 1 Hz and 5 Hz samples place casts in the same cells? Source: `scratch/aggregates/validation_sampling.json`, written by `scripts/validate_sampling.py`. Counts and shares only; no coordinates are committed.
+
+### Method
+
+- Each cast takes the sampling rate of its series (median frame gap at least 1000 ms is 1 Hz). See `docs/aggregate-format.md`, Sampling rate.
+- For each team with casts at both rates, and each map and side where both subsets have at least 30 casts, the 1 Hz and 5 Hz cast counts are compared over the 576 cells of the 24 x 24 grid. All agents, classes and time windows for that side are summed.
+- Metrics: Pearson r between the two share vectors; total variation distance (TVD = half the sum of absolute share differences); overlap of the 10 hottest cells; whether the hottest cell matches.
+- Null: the pooled two-sample null. If the rate does not change placement, both samples come from the pooled distribution. The script draws 500 pairs from it (seed 20261206) with the same sizes, and reports the mean and 95th percentile (nearest rank) of their TVD. Ratio = observed TVD / mean null TVD.
+
+### Results
+
+Pairs tested: 38. Pairs with enough casts at both rates: 37. Median r 0.7641, median TVD 0.3863, median ratio 1.2678, median top-10 overlap 0.5.
+
+32 of 37 pairs have a TVD above the 95th percentile of the null. A TVD above the null p95 means the two rates place casts more differently than two samples from one distribution would.
+
+| Team | Map | Side | n 1 Hz | n 5 Hz | r | TVD | Null p95 | Ratio | Top-10 overlap | Hottest cell agrees |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|:---:|
+| Cloud9 | haven | attacker | 1007 | 601 | 0.8161 | 0.3037 | 0.2733 | 1.2292 | 0.8 | no |
+| Cloud9 | haven | defender | 681 | 486 | 0.7017 | 0.3771 | 0.3108 | 1.347 | 0.3 | no |
+| Cloud9 | icebox | attacker | 276 | 339 | 0.7378 | 0.4515 | 0.3706 | 1.3745 | 0.4 | yes |
+| Cloud9 | icebox | defender | 333 | 360 | 0.7956 | 0.3863 | 0.3385 | 1.2866 | 0.5 | yes |
+| Cloud9 | lotus | attacker | 2104 | 671 | 0.7939 | 0.3481 | 0.2543 | 1.509 | 0.5 | yes |
+| Cloud9 | lotus | defender | 1610 | 578 | 0.7891 | 0.3553 | 0.286 | 1.3585 | 0.6 | no |
+| G2 Esports | ascent | attacker | 2675 | 226 | 0.7061 | 0.448 | 0.3711 | 1.3274 | 0.2 | yes |
+| G2 Esports | ascent | defender | 1691 | 201 | 0.6838 | 0.4245 | 0.3585 | 1.309 | 0.3 | no |
+| G2 Esports | corrode | attacker | 572 | 198 | 0.7134 | 0.4691 | 0.3893 | 1.3337 | 0.5 | no |
+| G2 Esports | corrode | defender | 452 | 177 | 0.4297 | 0.57 | 0.4119 | 1.531 | 0.2 | no |
+| G2 Esports | haven | attacker | 1943 | 677 | 0.732 | 0.334 | 0.2462 | 1.485 | 0.4 | no |
+| G2 Esports | haven | defender | 2060 | 544 | 0.5932 | 0.3943 | 0.2698 | 1.5967 | 0.4 | no |
+| G2 Esports | icebox | attacker | 413 | 317 | 0.6925 | 0.42 | 0.3421 | 1.3732 | 0.4 | no |
+| G2 Esports | icebox | defender | 262 | 458 | 0.8303 | 0.4037 | 0.3459 | 1.3103 | 0.7 | no |
+| G2 Esports | lotus | attacker | 1431 | 746 | 0.8821 | 0.3134 | 0.2512 | 1.3689 | 0.6 | yes |
+| G2 Esports | lotus | defender | 1717 | 888 | 0.9098 | 0.2742 | 0.242 | 1.2394 | 0.7 | yes |
+| G2 Esports | split | attacker | 1362 | 448 | 0.8132 | 0.3369 | 0.2976 | 1.2555 | 0.5 | no |
+| G2 Esports | split | defender | 881 | 428 | 0.8417 | 0.3294 | 0.2916 | 1.2565 | 0.4 | yes |
+| Sentinels | ascent | attacker | 711 | 139 | 0.7517 | 0.4054 | 0.4357 | 1.0316 | 0.3 | yes |
+| Sentinels | ascent | defender | 808 | 199 | 0.7339 | 0.4137 | 0.3628 | 1.2678 | 0.5 | no |
+| Sentinels | bind | attacker | 175 | 198 | 0.67 | 0.4761 | 0.3897 | 1.4059 | 0.6 | no |
+| Sentinels | bind | defender | 131 | 132 | 0.7237 | 0.4381 | 0.4075 | 1.2612 | 0.4 | yes |
+| Sentinels | corrode | attacker | 274 | 410 | 0.7229 | 0.3934 | 0.3728 | 1.1751 | 0.5 | no |
+| Sentinels | corrode | defender | 387 | 397 | 0.7155 | 0.3808 | 0.3398 | 1.2535 | 0.5 | no |
+| Sentinels | icebox | attacker | 547 | 731 | 0.8962 | 0.2875 | 0.2529 | 1.2657 | 0.7 | yes |
+| Sentinels | icebox | defender | 303 | 624 | 0.8297 | 0.3626 | 0.3291 | 1.221 | 0.4 | yes |
+| Sentinels | lotus | attacker | 1436 | 883 | 0.9205 | 0.2594 | 0.2391 | 1.1878 | 0.9 | yes |
+| Sentinels | lotus | defender | 1921 | 919 | 0.9055 | 0.2624 | 0.2286 | 1.256 | 0.7 | yes |
+| Sentinels | split | attacker | 1402 | 285 | 0.7442 | 0.4072 | 0.3473 | 1.2942 | 0.5 | no |
+| Sentinels | split | defender | 1443 | 366 | 0.8874 | 0.296 | 0.3006 | 1.0903 | 0.5 | yes |
+| Sentinels | sunset | attacker | 373 | 1357 | 0.79 | 0.3466 | 0.3028 | 1.2547 | 0.6 | no |
+| Sentinels | sunset | defender | 446 | 1332 | 0.7429 | 0.3587 | 0.2935 | 1.3483 | 0.4 | no |
+| MIBR (1) | haven | attacker | 921 | 152 | 0.7641 | 0.4149 | 0.4153 | 1.1079 | 0.6 | yes |
+| MIBR (1) | haven | defender | 848 | 20 | low n | | | | | |
+| MIBR (1) | icebox | attacker | 871 | 152 | 0.8431 | 0.3852 | 0.4053 | 1.0561 | 0.6 | yes |
+| MIBR (1) | icebox | defender | 1005 | 82 | 0.7959 | 0.4801 | 0.5081 | 1.0461 | 0.6 | no |
+| MIBR (1) | sunset | attacker | 237 | 277 | 0.772 | 0.4418 | 0.4022 | 1.2282 | 0.6 | yes |
+| MIBR (1) | sunset | defender | 406 | 324 | 0.586 | 0.4415 | 0.3564 | 1.374 | 0.2 | no |
+
+### Limits
+
+- The rate is confounded with event, opponent and patch. The 1 Hz series and the 5 Hz series are different matches, so a difference can come from the matches, not the sampling. This is an observational check, not a controlled experiment.
+- The pooled null models sampling noise only. It does not model tactical differences between matches.
+- A 1 Hz track is coarser, so cast positions from 1 Hz series carry more interpolation error. The check cannot separate that error from the confounds above.
+- Practical reading: agreement is moderate. Treat 1 Hz-heavy cells as less certain, and show the 1 Hz share beside every number. The app offers an Exclude 1 Hz data toggle for this reason.
+
 ## Tests
 
-- `pytest`: 59 passed (synthetic fixtures only; `tests/test_pipeline_core.py`, `tests/test_phase2.py`, `tests/test_io.py`).
+- `pytest`: 86 passed (synthetic fixtures only; `tests/test_pipeline_core.py`, `tests/test_phase2.py`, `tests/test_io.py`, `tests/test_rates.py`, `tests/test_sampling.py`).
 - `ruff check pipeline scripts tests`: clean.
 - `scripts/check_no_data.py --history`: prints nothing. A scan of all 72 history object names found no data files, data repo paths, `docs_user/` paths, root `AGENTS.md`, or workspace files.
