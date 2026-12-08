@@ -88,6 +88,25 @@ function drawHatching(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
   ctx.restore();
 }
 
+/** Draws the 128 x 128 walkable map silhouette onto `ctx`. Row 0 is the bottom of the map. */
+export function drawWalkable(
+  ctx: CanvasRenderingContext2D,
+  geo: MapGeo,
+  cssW: number,
+  cssH: number,
+  color: string = fill("ink-700"),
+): void {
+  const sb = geo.bins;
+  const sw = cssW / sb;
+  const sh = cssH / sb;
+  ctx.fillStyle = color;
+  for (const idx of geo.walkable) {
+    const row = Math.floor(idx / sb);
+    const col = idx % sb;
+    ctx.fillRect(col * sw, cssH - (row + 1) * sh, sw + 0.5, sh + 0.5);
+  }
+}
+
 function drawHeatmap(
   canvas: HTMLCanvasElement,
   geo: MapGeo,
@@ -112,16 +131,7 @@ function drawHeatmap(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  // Walkable silhouette (128 grid). Row 0 is the bottom of the map.
-  const sb = geo.bins;
-  const sw = cssW / sb;
-  const sh = cssH / sb;
-  ctx.fillStyle = fill("ink-700");
-  for (const idx of geo.walkable) {
-    const row = Math.floor(idx / sb);
-    const col = idx % sb;
-    ctx.fillRect(col * sw, cssH - (row + 1) * sh, sw + 0.5, sh + 0.5);
-  }
+  drawWalkable(ctx, geo, cssW, cssH);
 
   const gw = cssW / CAST_GRID;
   const gh = cssH / CAST_GRID;

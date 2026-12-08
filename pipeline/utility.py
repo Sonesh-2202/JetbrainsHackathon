@@ -88,22 +88,29 @@ def classify(ability: str | None, slot: str, classes: dict[str, str]) -> str:
     return classes.get(ability or "", "other")
 
 
+def feed_cast_from_event(event: Event) -> FeedCast | None:
+    """Extract a `FeedCast` from a `player-used-ability` event, or None for other event types."""
+    if event["type"] != "player-used-ability":
+        return None
+    actor = event.get("actor") or {}
+    state = actor.get("state") or {}
+    target = event.get("target") or {}
+    return FeedCast(
+        grid_event_id=event["id"],
+        game_id=game_id_of(event),
+        player_id=actor.get("id"),
+        team_id=state.get("teamId"),
+        ability=target.get("id"),
+    )
+
+
 def index_feed_casts(effective: Iterable[tuple[Envelope, Event]]) -> dict[str, FeedCast]:
     """Index the effective `player-used-ability` events by their event ID."""
     casts: dict[str, FeedCast] = {}
     for _envelope, event in effective:
-        if event["type"] != "player-used-ability":
-            continue
-        actor = event.get("actor") or {}
-        state = actor.get("state") or {}
-        target = event.get("target") or {}
-        casts[event["id"]] = FeedCast(
-            grid_event_id=event["id"],
-            game_id=game_id_of(event),
-            player_id=actor.get("id"),
-            team_id=state.get("teamId"),
-            ability=target.get("id"),
-        )
+        fc = feed_cast_from_event(event)
+        if fc is not None:
+            casts[fc.grid_event_id] = fc
     return casts
 
 

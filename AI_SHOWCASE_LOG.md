@@ -253,3 +253,18 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - First run of `tests/test_fixtures.py` failed with `KeyError: 'title'` because `pipeline.index.load_val_games` requires `title`, `game_number`, and `winner_team_id` columns in `meta/games.csv`. Caught immediately by `pytest` and fixed.
 
 **Human changes:** confirmed Devpost registration is complete (left `[H]` checkbox for the human to tick per AGENTS.md rule 8).
+
+---
+
+## 2026-12-08 — Pre-overhaul plan, codebase purge, and pipeline/UI optimization
+
+**Prompt:** Audit what is needed to make the project richer and hackathon-winning (create a detailed plan), then purge unwanted/useless files and optimize the codebase before the next major overhaul.
+
+**Result:**
+- Produced a 3-phase overhaul plan (Phase A: player handles from `meta/players.csv`, ability-slug/player/patch/semi-placeable filters, timing percentiles, economy/win-rate splits, expanded team roster, callout overrides; Phase B: interactive cell hover/pinning on `Heatmap`, active use of `Glyphs`, new Head-to-Head Matchup Compare view, upgraded anti-strat rules & A4 Match Dossier print layout; Phase C: JetBrains tooling evidence, `METHODOLOGY.md`, `TOOLING.md`, `AI_SHOWCASE.md`, static deployment, `< 3:00` video).
+- Purged 5 stale `cache/pass2_*` directories (~21.6 MB), 105 one-off scratch logs/scripts in `scratch/` root, 35 MB of regenerable `scratch/design/` dumps, obsolete `web/scripts/screenshot.mjs`, and dead boot-overlay checks in `web/scripts/check-pin.mjs` and `web/scripts/verify-web.mjs`.
+- Removed dead exports (`loadMaps`, `colorTokensCss`, `Shell.navigate`, `motion.useGSAP`), fixed duplicate `{mapStrip}` rendering in empty states of `UtilityView.tsx` and `OperatorView.tsx`, and shared `drawWalkable` between `Heatmap.tsx` and `LandingView.tsx`.
+- Optimized `pipeline/analyze.py`, `pipeline/rounds.py` (`RoundBuilder`), and `pipeline/utility.py` (`feed_cast_from_event`) to extract rounds and index feed casts in a single pass over `effective_events` (cutting `.jsonl.zst` full scans in `analyze_series` from 3 to 2), simplified `parse_time` to `datetime.fromisoformat(value)`, and removed $O(A \times M \times A)$ nested scanning in `pipeline/classcheck.py`.
+- Verified: 91 Python tests pass, `ruff check` & `ruff format --check` clean, `verify_rates.py` 6/6 PASS, `pipeline.cli validate --sample 10` 21/21 games match, 12/12 web tests pass, `npm run contrast` AA pass, `npm run build` succeeds, `scripts/check_no_data.py --history` clean.
+
+**Human changes:** none yet (pending review of the overhaul plan before starting Phase A).

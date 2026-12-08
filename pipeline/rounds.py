@@ -47,7 +47,7 @@ class Round:
 
 def parse_time(value: str) -> datetime:
     """Parse a GRID UTC timestamp such as `2025-01-16T21:56:54.707Z`."""
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 def _round_number(event_target: dict[str, Any]) -> int | None:
@@ -70,26 +70,36 @@ def _find_round_segment(
     return None
 
 
-def extract_rounds(series_id: str, effective: Iterable[tuple[Envelope, Event]]) -> list[Round]:
-    """Build rounds from effective (reversal-free) events of one series, in stream order."""
-    rounds: dict[tuple[str, str], Round] = {}
+_ROUND_EVENT_TYPES = frozenset(
+    {
+        "game-started-round",
+        "round-started-freezetime",
+        "round-ended-freezetime",
+        "team-won-round",
+        "game-ended-round",
+    }
+)
 
-    def get(game_id: str, round_id: str, number: int | None = None) -> Round:
+
+class RoundBuilder:
+    """Incremental round extractor from effective (reversal-free) events of one series."""
+
+    def __init__(self, series_id: str) -> None:
+        self.series_id = series_id
+        self._rounds: dict[tuple[str, str], Round] = {}
+
+    def _get(self, game_id: str, round_id: str, number: int | None = None) -> Round:
         key = (game_id, round_id)
-        if key not in rounds:
-            rounds[key] = Round(series_id=series_id, game_id=game_id, number=number or 0)
-        return rounds[key]
+        round_obj = self._rounds.get(key)
+        if round_obj is None:
+            round_obj = Round(series_id=self.series_id, game_id=game_id, number=number or 0)
+            self._rounds[key] = round_obj
+        return round_obj
 
-    for envelope, event in effective:
+    def feed(self, envelope: Envelope, event: Event) -> None:
         etype = event["type"]
-        if etype not in {
-            "game-started-round",
-            "round-started-freezetime",
-            "round-ended-freezetime",
-            "team-won-round",
-            "game-ended-round",
-        }:
-            continue
+        if etype not in _ROUND_EVENT_TYPES:
+            return
         at = parse_time(envelope["occurredAt"])
         game_id = game_id_of(event)
         target = event.get("target") or {}
@@ -97,14 +107,14 @@ def extract_rounds(series_id: str, effective: Iterable[tuple[Envelope, Event]]) 
         if etype == "game-started-round":
             # The game is the actor and the round is the target. The round number is only
             # stated on this event.
-            get(actor["id"], target["id"], _round_number(target))
-            continue
+            self._get(actor["id"], target["id"], _round_number(target))
+            return
         # Freezetime events have the round as actor and the freezetime segment as target.
         # Every other event here has the round as target.
         round_id = actor.get("id") if etype.startswith("round-") else target.get("id")
         if game_id is None or round_id is None:
-            continue
-        round_obj = get(game_id, round_id)
+            return
+        round_obj = self._get(game_id, round_id)
 
         if etype == "round-started-freezetime":
             round_obj.freezetime_start = at
@@ -139,5 +149,14 @@ def extract_rounds(series_id: str, effective: Iterable[tuple[Envelope, Event]]) 
         elif etype == "game-ended-round":
             round_obj.end = at
 
-    ordered = sorted(rounds.values(), key=lambda r: (r.game_id, r.number))
-    return [r for r in ordered if r.number > 0]
+    def finalize(self) -> list[Round]:
+        ordered = sorted(self._rounds.values(), key=lambda r: (r.game_id, r.number))
+        return [r for r in ordered if r.number > 0]
+
+
+def extract_rounds(series_id: str, effective: Iterable[tuple[Envelope, Event]]) -> list[Round]:
+    """Build rounds from effective (reversal-free) events of one series, in stream order."""
+    builder = RoundBuilder(series_id)
+    for envelope, event in effective:
+        builder.feed(envelope, event)
+    return builder.finalize()

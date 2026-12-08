@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { EvidenceMeter } from "../components/EvidenceMeter";
-import { CAST_GRID, Heatmap } from "../components/Heatmap";
+import { CAST_GRID, drawWalkable, Heatmap } from "../components/Heatmap";
 import { Panel } from "../components/Panel";
 import { ErrorState, Skeleton } from "../components/States";
 import type { CellCounts } from "../lib/casts";
@@ -51,11 +51,7 @@ function ReplayCanvas({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const sb = geo.bins;
-    ctx.fillStyle = "#262e3a";
-    for (const idx of geo.walkable) {
-      ctx.fillRect((idx % sb) * (w / sb), h - (Math.floor(idx / sb) + 1) * (h / sb), w / sb + 0.5, h / sb + 0.5);
-    }
+    drawWalkable(ctx, geo, w, h, "#262e3a");
     const gw = w / CAST_GRID;
     const gh = h / CAST_GRID;
     layers.forEach((layer, i) => {

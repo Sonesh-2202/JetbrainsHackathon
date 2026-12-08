@@ -1,7 +1,7 @@
 """Per-series analysis: replay, rounds and utility casts for one GRID series.
 
-The feed is streamed three times (reversal plan, rounds, cast index) so full game states are never
-held in memory together. A series of about 1 GB uncompressed stays within a few hundred MB.
+The feed is streamed twice (reversal plan, then rounds + cast index together) so full game states
+are never held in memory together. A 1 GB uncompressed series stays within a few hundred MB.
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from pathlib import Path
 
 from pipeline.io import feed_path, read_jsonl_zst, supplement_path
 from pipeline.replay import ReplayPlan, effective_events, plan_replay
-from pipeline.rounds import Round, extract_rounds
-from pipeline.utility import Cast, JoinStats, index_feed_casts, join_casts
+from pipeline.rounds import Round, RoundBuilder
+from pipeline.utility import Cast, FeedCast, JoinStats, feed_cast_from_event, join_casts
 
 
 @dataclass
@@ -36,7 +36,19 @@ def analyze_series(
     """Analyze one series. If `valid_game_ids` is given, games outside it are dropped."""
     feed = feed_path(data_dir, series_id)
     plan = plan_replay(read_jsonl_zst(feed))
-    rounds = extract_rounds(series_id, effective_events(read_jsonl_zst(feed), plan))
+    supplement = supplement_path(data_dir, series_id)
+    has_supplement = supplement.exists()
+
+    builder = RoundBuilder(series_id)
+    feed_casts: dict[str, FeedCast] = {}
+    for envelope, event in effective_events(read_jsonl_zst(feed), plan):
+        builder.feed(envelope, event)
+        if has_supplement:
+            fc = feed_cast_from_event(event)
+            if fc is not None:
+                feed_casts[fc.grid_event_id] = fc
+
+    rounds = builder.finalize()
     dropped = 0
     if valid_game_ids is not None:
         kept_rounds = [r for r in rounds if r.game_id in valid_game_ids]
@@ -44,12 +56,13 @@ def analyze_series(
         rounds = kept_rounds
 
     result = SeriesAnalysis(
-        series_id=series_id, plan=plan, rounds=rounds, rounds_outside_valid_games=dropped
+        series_id=series_id,
+        plan=plan,
+        rounds=rounds,
+        has_supplement=has_supplement,
+        rounds_outside_valid_games=dropped,
     )
-    supplement = supplement_path(data_dir, series_id)
-    if supplement.exists():
-        result.has_supplement = True
-        feed_casts = index_feed_casts(effective_events(read_jsonl_zst(feed), plan))
+    if has_supplement:
         result.casts, result.join = join_casts(
             read_jsonl_zst(supplement), feed_casts, rounds, classes, valid_game_ids
         )

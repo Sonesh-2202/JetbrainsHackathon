@@ -11,7 +11,6 @@
         "build": "tsc --noEmit && vite build",
         "preview": "vite preview",
         "contrast": "node scripts/contrast.ts",
-        "screenshot": "node scripts/screenshot.mjs",
         "test": "node --test src/lib/"
     },
     "dependencies": {

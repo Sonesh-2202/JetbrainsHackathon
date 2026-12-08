@@ -15,7 +15,6 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
 }
 
 export const loadIndex = (): Promise<IndexFile> => once("index", () => fetchJson<IndexFile>("index.json"));
-export const loadMaps = (): Promise<MapsFile> => once("maps", () => fetchJson<MapsFile>("maps.json"));
 export const loadMapsMeta = (): Promise<MapsFile> => once("maps_meta", () => fetchJson<MapsFile>("maps_meta.json"));
 export const loadMapGeo = (map: string): Promise<MapGeo> => once(`map:${map}`, () => fetchJson<MapGeo>(`maps/${map}.json`));
 export const loadLanding = (): Promise<LandingFile> => once("landing", () => fetchJson<LandingFile>("landing.json"));

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { navigate, setQuery, type Route } from "../router";
+import { setQuery, type Route } from "../router";
 import { fmtInt, dateRange } from "../lib/format";
 import type { TeamFile } from "../lib/data";
 import { SIDE_LABEL, type WindowFilter } from "../lib/selectors";
@@ -126,5 +126,3 @@ export function Shell({ module, teamId, map, team, side, mirror = false, route, 
     </div>
   );
 }
-
-export { navigate };

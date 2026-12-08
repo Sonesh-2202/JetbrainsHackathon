@@ -51,7 +51,9 @@ def profile_slugs(casts: Iterable[Cast]) -> list[SlugProfile]:
     """Profile every ability slug. Slugs are sorted by cast count, largest first."""
     totals: Counter[str] = Counter()
     pre_round: Counter[str] = Counter()
-    by_map: dict[tuple[str, str | None], list[tuple[float, float]]] = defaultdict(list)
+    by_map: dict[str, dict[str | None, list[tuple[float, float]]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
     for cast in casts:
         if cast.ability is None:
             continue
@@ -59,18 +61,16 @@ def profile_slugs(casts: Iterable[Cast]) -> list[SlugProfile]:
         if cast.time_in_round < 0:
             pre_round[cast.ability] += 1
         if inside_unit_square(cast.u, cast.v):
-            by_map[(cast.ability, cast.map_name)].append((cast.u, cast.v))
+            by_map[cast.ability][cast.map_name].append((cast.u, cast.v))
 
     profiles: list[SlugProfile] = []
     for slug, n in totals.most_common():
         top_total = 0
         pooled = 0
-        maps_seen = 0
+        slug_maps = by_map.get(slug, {})
+        maps_seen = len(slug_maps)
         maps_enough = 0
-        for (s, _map_name), points in by_map.items():
-            if s != slug:
-                continue
-            maps_seen += 1
+        for points in slug_maps.values():
             if len(points) < MIN_CASTS_PER_MAP:
                 continue
             maps_enough += 1

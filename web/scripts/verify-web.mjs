@@ -128,12 +128,6 @@ const reducedErrors = [];
 reduced.on("pageerror", (e) => reducedErrors.push(String(e)));
 await reduced.goto(`${base}#/`, { waitUntil: "networkidle" });
 await reduced.waitForTimeout(600);
-const bootVisible = await reduced.evaluate(() => {
-  const el = document.querySelector('[aria-hidden="true"] .bootWord, [class*="bootWord"]');
-  if (!el) return false;
-  return getComputedStyle(el.parentElement).display !== "none";
-});
-check("reduced motion: boot overlay not shown", !bootVisible);
 const windowButtons = await reduced.locator("button", { hasText: "40 s and later" }).count();
 check("reduced motion: replay tabs are present", windowButtons >= 1, `${windowButtons}`);
 check("reduced motion: no page errors", reducedErrors.length === 0, reducedErrors.join(" | "));

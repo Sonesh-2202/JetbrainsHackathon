@@ -86,8 +86,7 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
           </h1>
         </header>
         {mapStrip}
-        {mapStrip}
-      {controls}
+        {controls}
         <EmptyState title={`No data for ${map} with this selection`}>
           <p>Turn Exclude 1 Hz data off, or pick another map with the bracket keys.</p>
         </EmptyState>

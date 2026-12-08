@@ -209,8 +209,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
           </h1>
         </header>
         {mapStrip}
-        {mapStrip}
-      {toggles}
+        {toggles}
         <EmptyState title="No rounds are left after excluding 1 Hz data on this map">
           <p>
             Every complete round on this map comes from a 1 Hz series. Turn <strong>Exclude 1 Hz data</strong> off to
