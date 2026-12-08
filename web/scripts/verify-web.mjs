@@ -1,7 +1,9 @@
 // Behaviour checks on the production build. Expected values are read from the export, not typed in.
-// 1. The Exclude 1 Hz toggle changes the evidence numerals to the excl_1hz subset, live from the URL.
-// 2. Landing: LCP and CLS measured in Edge (not Lighthouse). Reduced motion skips the boot sequence.
-import { readFileSync } from "node:fs";
+// 1. Exclude 1 Hz toggle changes the evidence numerals to excl_1hz; Shell shows team coverage.
+// 2. Filter changes (side, agent, map switcher) respond in < 200 ms.
+// 3. Landing: LCP and CLS measured in Edge. Reduced motion shows replay tabs without boot overlay.
+// 4. 1280x720 video-resolution viewport check + Print PDF generation check.
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -40,7 +42,7 @@ async function openPage(hash, width = 1280) {
   return { page, errors };
 }
 
-// 1. Toggle behaviour
+// 1. Toggle behaviour & Shell coverage strip & filter latency (< 200 ms)
 const q = "side=defender&agent=viper&class=placeable";
 const a = await openPage(`#/app/79/lotus/utility?${q}`);
 const textAll = await a.page.innerText("body");
@@ -50,6 +52,20 @@ check(
   textAll.includes(`1 Hz: ${expected.oneHz} of ${all.rounds_with} pattern rounds`),
   `${expected.oneHz} of ${all.rounds_with}`,
 );
+check("Shell top bar shows team name and coverage rounds", textAll.includes("CLOUD9") && textAll.includes("series") && textAll.includes("rounds"));
+
+const t0 = performance.now();
+await a.page.getByRole("button", { name: "Attack" }).click();
+await a.page.waitForFunction(() => document.body.innerText.includes("ATTACK"));
+const sideFilterMs = Math.round(performance.now() - t0);
+check("side filter responds under 200 ms", sideFilterMs < 200, `${sideFilterMs} ms`);
+
+const t1 = performance.now();
+await a.page.getByRole("button", { name: "Colour-blind ramp" }).click();
+await a.page.waitForFunction(() => window.location.hash.includes("cb=1"));
+const cbFilterMs = Math.round(performance.now() - t1);
+check("colour-blind ramp toggle responds under 200 ms", cbFilterMs < 200, `${cbFilterMs} ms`);
+
 const b = await openPage(`#/app/79/lotus/utility?${q}&excl1hz=1`);
 const textExcl = await b.page.innerText("body");
 check("excluded numeral matches excl_1hz subset", textExcl.includes(expected.excl), `${expected.excl}`);
@@ -58,6 +74,31 @@ check("numerals differ when the toggle changes", expected.all !== expected.excl 
 check("no page errors on utility", a.errors.length === 0 && b.errors.length === 0, [...a.errors, ...b.errors].join(" | "));
 await a.page.close();
 await b.page.close();
+
+// 1b. Operator colour-blind ramp + map switcher + 1280x720 viewport check
+const opPage = await openPage("#/app/52324/haven/operator", 1280);
+await opPage.page.setViewportSize({ width: 1280, height: 720 });
+await opPage.page.waitForTimeout(200);
+const opOverflow = await opPage.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const opText = await opPage.page.innerText("body");
+check("operator 1280x720 has zero overflow", opOverflow === 0, `${opOverflow} px`);
+check("operator has map switcher and colour-blind toggle", opText.includes("Colour-blind ramp") && opText.includes("lotus"));
+check("no page errors on operator", opPage.errors.length === 0, opPage.errors.join(" | "));
+await opPage.page.close();
+
+// 1c. Print view PDF export check
+const outQaDir = resolve(webRoot, "..", "scratch", "design", "qa");
+mkdirSync(outQaDir, { recursive: true });
+const printPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const printErrors = [];
+printPage.on("pageerror", (e) => printErrors.push(String(e)));
+await printPage.goto(`${base}#/print/52324`, { waitUntil: "networkidle" });
+await printPage.waitForSelector("table", { timeout: 10000 });
+const pdfPath = join(outQaDir, "print-52324.pdf");
+await printPage.pdf({ path: pdfPath, format: "A4", landscape: true, printBackground: true });
+const pdfSize = statSync(pdfPath).size;
+check("print view exports non-empty PDF", pdfSize > 5000 && printErrors.length === 0, `${pdfSize} bytes`);
+await printPage.close();
 
 // 2. Landing: vitals and reduced motion
 const landing = await openPage("#/", 1280);

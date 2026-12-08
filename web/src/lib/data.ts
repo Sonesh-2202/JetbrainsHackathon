@@ -124,6 +124,24 @@ export interface MapGeo {
 
 export type MapsFile = Record<string, MapGeo>;
 
+export interface LandingFile {
+  thresholds: IndexFile["thresholds"];
+  hero: {
+    team_id: string;
+    name: string;
+    map: string;
+    geo: MapGeo;
+    body: MapBody;
+    one_hz_body: MapBody | null;
+  } | null;
+  mirror: {
+    team_id: string;
+    name: string;
+    map: string;
+    top: UtilityRow | null;
+  } | null;
+}
+
 export interface IndexFile {
   code_version: string;
   cache_key: string;

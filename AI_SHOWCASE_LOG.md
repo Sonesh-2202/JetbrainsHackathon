@@ -188,3 +188,33 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - The style guide still shows labelled fixture numbers. They must go before submission.
 
 **Human changes:** none in this pass. The owner's specific complaints are not recorded here; they need to be listed so the next pass can address them directly.
+
+## 2026-12-08 · Phase 3 completion, performance, and visual QA · Antigravity (IDE agent)
+
+**Prompt:** Resume work per AGENTS.md / CHECKLIST_README.md / data-notes.md, start work on Phase 3, run tests + data-leak check, update checklist + progress log + AI_SHOWCASE_LOG.md, commit, and summarize.
+
+**Result:**
+- **Mobile LCP & lazy-loading (`pipeline/mapdata.py`, `pipeline/build.py`, `web/src/lib/loader.ts`, `web/src/views/LandingView.tsx`, `web/vite.config.ts`, `web/src/styles/global.css`):**
+  - Split `maps.json` into per-map `maps/<map>.json` (~42 KB raw for Haven) and `maps_meta.json` (zones/sites without the 128×128 `walkable` arrays for BriefingView), plus exported `landing.json` (103 KB raw: Haven geometry + FlyQuest Red Haven slice + Cloud9 Lotus top placeable) so `LandingView` no longer fetches `52324.json`, `79.json`, and all 13 maps (`~560 KB` gzipped -> `~30 KB`). Added 2 Python unit tests (`test_save_artifacts_splits_maps_and_meta`, `test_write_landing_summary_extracts_hero_and_mirror`).
+  - Removed the 1.1 s opaque `.boot` curtain, kept `<h1 id="headline">` continuously mounted, added a Vite `transformIndexHtml` preload for `big-shoulders-display-latin-900-normal*.woff2` with a metric-matched `@font-face` fallback (`size-adjust: 54%`), and dynamic-imported `lenis` + `motion` (GSAP) so `LandingView` renders immediately and `/app/*` never downloads GSAP/Lenis.
+  - Result: Mobile Lighthouse jumped from **85 / 98 / 100 (LCP 4.0 s, CLS 0.096)** to **100 / 98 / 100 (LCP 0.8 s, CLS 0)**; Desktop Lighthouse reached **100 / 98 / 100 (LCP 0.3 s, CLS 0)**.
+- **Phase 3 UI & filter fixes (`web/src/App.tsx`, `UtilityView.tsx`, `OperatorView.tsx`, `BriefingView.tsx`, `ScoutSelect.tsx`, `ramps.ts`, `index.html`):**
+  - Fixed `App.tsx` passing `team={null}` to `<Shell>` so the top-bar coverage strip (`series · rounds · dates`) and team breadcrumb now render on team routes.
+  - Added clickable map-switcher chips to `UtilityView` and `OperatorView`; updated `CIVIDIS_HEX` in `ramps.ts` to the exact 10 evenly spaced stops from matplotlib's `cividis` colormap and wired the colour-blind toggle into `OperatorView`; updated `<title>` in `index.html`.
+  - Added map filter chips and capped `BriefingView` to top 8 insights + top 6 counter-play options (with "Show all" toggles), reducing the briefing page height from 53,740 px to a scannable layout.
+- **Verification & visual review:**
+  - `pytest -q`: **89 passed**; `ruff check` & `ruff format --check`: clean.
+  - `npm test` (11/11), `npm run build`, `npm run contrast` (all text roles AA, no Riot hex).
+  - `scripts/verify-web.mjs`: **19 / 19** (including filter latency 21 ms side / 13 ms colour-blind, Shell coverage, 1280×720 zero overflow, A4 PDF export 21,786 bytes, Edge LCP 60 ms / CLS 0.0002).
+  - `scripts/qa-screens.mjs`: **60 / 60** route × viewport checks (`390`, `768`, `1280x720`, `1280`, `1920`) with 0 console errors, 0 overflow, 0 serious axe violations.
+  - `scripts/check-pin.mjs`: pinned replay advances `0 -> 0 -> 1 -> 2 -> 3` with `sectionTop: 0`; visually inspected `landing-frame-hero.png`, `replay-10/50/90.png`, `landing-390.png`, `utility-1280x720.png`, `operator-1280x720.png`, `briefing-1280.png`, and `print-1280.png` by eye.
+  - `npx impeccable@4.13.2 detect` on source and rendered routes: 0 anti-patterns.
+  - Re-scored `docs/design/rubric.md` to >= 4 on every dimension.
+
+**Bugs caught during the pass:**
+- `App.tsx` passed `team={null}` to `<Shell>`, silently hiding the top-bar team name and coverage strip on every `/app` team route. Caught by inspecting `utility-1280.png` and `App.tsx`.
+- `briefing-1280.png` was 53,740 px tall (exceeding PNG viewer limits) because `BriefingView` rendered all 300+ generated insights at once. Caught when `read_file` rejected the oversized PNG.
+- `web/index.html` still had `<title>Skyline Scout · Style tile</title>` left over from step 1.
+- Initial `LandingView` optimizations left Mobile LCP at 2.9 s -> 2.7 s due to `React.lazy` waterfall + `SplitText` re-splitting `<h1>` after `fonts.ready`; dynamic-importing GSAP/Lenis and importing `LandingView` directly dropped Mobile LCP to 0.8 s.
+
+**Human changes:** none yet. Open items requiring human input remain in `CHECKLIST_README.md` (Q1–Q3, Q7–Q16, and `[H]` admin/submission items).

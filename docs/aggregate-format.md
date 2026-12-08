@@ -8,6 +8,9 @@ Written by `python -m pipeline.cli build` (or `make data`). The files hold binne
 |---|---|
 | `index.json` | Build version, cache key, the thresholds used (including `rate_threshold_ms` and `validation_min_casts`), and one entry per team (name, mode, round and series counts). |
 | `maps.json` | Per map: bounds, the walkable silhouette (cell list on a 128 x 128 grid), bomb sites (`site-N`, with plant counts), and site-relative zone labels for a 24 x 24 grid. |
+| `maps/{map}.json` | Single-map split of `maps.json` so map views lazy-load only the active map's walkable silhouette. |
+| `maps_meta.json` | All maps without `walkable` cell arrays, used by the briefing view for zone/site metadata. |
+| `landing.json` | Lightweight summary for the landing page (FlyQuest Red Haven hero slice, Haven geometry, Cloud9 Lotus top placeable row). |
 | `teams/{team_id}.json` | Per team: coverage, then per map the utility, Operator and hold-position aggregates (all sampling rates), then `by_rate` subsets (see below). |
 | `validation_sampling.json` | The 1 Hz vs 5 Hz comparison per team, map and side, with its summary. Written by `scripts/validate_sampling.py`. |
 

@@ -28,7 +28,13 @@ from pipeline.aggregate import (
 from pipeline.config import Thresholds
 from pipeline.index import GameRow, load_val_games
 from pipeline.io import feed_path
-from pipeline.mapdata import MapArtifacts, build_artifacts, save_artifacts, scan_series
+from pipeline.mapdata import (
+    MapArtifacts,
+    build_artifacts,
+    save_artifacts,
+    scan_series,
+    serialize_artifact,
+)
 from pipeline.rates import BY_RATE_KEYS, EXCL_1HZ, RATES
 from pipeline.stats import is_low_sample, share, wilson_interval
 
@@ -221,8 +227,12 @@ def export(
         "cache_key": cache_key_value,
         "thresholds": thresholds.__dict__,
         "maps_file": "maps.json",
+        "maps_dir": "maps",
+        "maps_meta_file": "maps_meta.json",
+        "landing_file": "landing.json",
         "teams": [],
     }
+    exported_payloads: dict[str, dict[str, Any]] = {}
     for team in teams:
         data = merged["teams"].get(team)
         if data is None:
@@ -235,6 +245,7 @@ def export(
             thresholds,
             rates=merged["rates"].get(team),
         )
+        exported_payloads[team] = payload
         path = teams_dir / f"{team}.json"
         path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
         coverage = payload["coverage"]
@@ -260,6 +271,68 @@ def export(
             }
         )
     (out_dir / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
+    write_landing_summary(out_dir / "landing.json", exported_payloads, artifacts, thresholds)
+
+
+def write_landing_summary(
+    path: Path,
+    exported_payloads: dict[str, dict[str, Any]],
+    artifacts: dict[str, MapArtifacts],
+    thresholds: Thresholds,
+    *,
+    hero_team: str = "52324",
+    hero_map: str = "haven",
+    mirror_team: str = "79",
+    mirror_map: str = "lotus",
+) -> None:
+    """Write a lightweight `landing.json` containing only the hero and mirror snippets."""
+    hero_payload = exported_payloads.get(hero_team)
+    hero_body = hero_payload["maps"].get(hero_map) if hero_payload else None
+    hero_1hz = (
+        hero_payload.get("by_rate", {}).get("1hz", {}).get("maps", {}).get(hero_map)
+        if hero_payload
+        else None
+    )
+    hero_geo = artifacts.get(hero_map)
+
+    mirror_payload = exported_payloads.get(mirror_team)
+    mirror_body = mirror_payload["maps"].get(mirror_map) if mirror_payload else None
+    mirror_top = None
+    if mirror_body:
+        candidates = [
+            row
+            for row in mirror_body.get("utility", [])
+            if row.get("side") == "defender" and row.get("class") == "placeable"
+        ]
+        if candidates:
+            mirror_top = max(candidates, key=lambda r: r.get("rounds_with", 0))
+
+    landing = {
+        "thresholds": thresholds.__dict__,
+        "hero": (
+            {
+                "team_id": hero_team,
+                "name": hero_payload["name"],
+                "map": hero_map,
+                "geo": serialize_artifact(hero_geo, thresholds, include_walkable=True),
+                "body": hero_body,
+                "one_hz_body": hero_1hz,
+            }
+            if hero_payload and hero_body and hero_geo
+            else None
+        ),
+        "mirror": (
+            {
+                "team_id": mirror_team,
+                "name": mirror_payload["name"],
+                "map": mirror_map,
+                "top": mirror_top,
+            }
+            if mirror_payload
+            else None
+        ),
+    }
+    path.write_text(json.dumps(landing, separators=(",", ":")), encoding="utf-8")
 
 
 def export_team(

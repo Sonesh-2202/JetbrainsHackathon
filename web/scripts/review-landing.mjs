@@ -15,9 +15,8 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 await page.goto(`${base}#/`, { waitUntil: "networkidle" });
-await page.evaluate(() => sessionStorage.setItem("skyline-boot-seen", "1"));
-await page.reload({ waitUntil: "networkidle" });
-await page.waitForTimeout(1800);
+await page.waitForSelector("#replay", { timeout: 20000 });
+await page.waitForTimeout(1200);
 await page.screenshot({ path: join(outDir, "landing-frame-hero.png") });
 
 const top = await page.evaluate(() => {

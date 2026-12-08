@@ -3,8 +3,11 @@ import { Shell, type Module } from "./components/Shell";
 import { Skeleton } from "./components/States";
 import viewStyles from "./views/Views.module.css";
 import { loadTeam } from "./lib/loader";
+import type { TeamFile } from "./lib/data";
 import { mapsByRounds } from "./lib/selectors";
+import { useAsync } from "./lib/useAsync";
 import { navigate, parseHash, setQuery, useRoute, type Route } from "./router";
+import LandingView from "./views/LandingView";
 
 const ScoutSelect = lazy(() => import("./views/ScoutSelect"));
 const UtilityView = lazy(() => import("./views/UtilityView"));
@@ -14,7 +17,6 @@ const BriefingView = lazy(() => import("./views/BriefingView"));
 const PrintView = lazy(() => import("./views/PrintView"));
 const StyleguideView = lazy(() => import("./views/StyleguideView"));
 const CreditsView = lazy(() => import("./views/CreditsView"));
-const LandingView = lazy(() => import("./views/LandingView"));
 
 import { SELF_TEAMS } from "./lib/teams";
 
@@ -113,17 +115,22 @@ export default function App() {
   const route = useRoute();
   const screen = resolve(route);
   useShortcuts(screen, route);
+  const activeTeamId =
+    screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror" || screen.kind === "briefing"
+      ? screen.team
+      : null;
+  const shellTeam = useAsync<TeamFile | null>(
+    () => (activeTeamId ? loadTeam(activeTeamId) : Promise.resolve(null)),
+    activeTeamId ? `shell-team:${activeTeamId}` : "shell-team:none",
+  );
+  const loadedTeam = shellTeam.status === "ready" ? shellTeam.data : null;
 
   if (screen.kind === "landing") {
-    return (
-      <Suspense fallback={<Loading />}>
-        <LandingView />
-      </Suspense>
-    );
+    return <LandingView />;
   }
   if (screen.kind === "briefing") {
     return (
-      <Shell module={null} teamId={screen.team} map={null} team={null} side={null} route={route}>
+      <Shell module={null} teamId={screen.team} map={null} team={loadedTeam} side={null} route={route}>
         <Suspense fallback={<Loading />}>
           <BriefingView teamId={screen.team} />
         </Suspense>
@@ -172,12 +179,17 @@ export default function App() {
   else if (screen.kind === "method") body = <MethodView />;
   else body = <p className="mono">Nothing at this address. Try the scout select (1).</p>;
 
+  const resolvedMap =
+    screen.kind === "mirror"
+      ? (screen.map ?? (loadedTeam ? (mapsByRounds(loadedTeam)[0] ?? null) : null))
+      : mapName;
+
   return (
     <Shell
       module={module}
       teamId={teamId}
-      map={mapName}
-      team={null}
+      map={resolvedMap}
+      team={loadedTeam}
       side={route.query.get("side")}
       route={route}
       mirror={screen.kind === "mirror"}

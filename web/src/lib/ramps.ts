@@ -1,23 +1,22 @@
 // Heatmap colour ramps. Ember (opponent) and glacier (self-scout) are OKLCH ramps from palette.ts.
-// Cividis is a colour-blind-safe blue-to-yellow ramp for the colour-blind option. Its ten stops are
-// approximate values from the cividis colour map and are listed here so they can be checked against
-// the published table before submission (see docs/design/rubric.md).
+// Cividis is a colour-blind-safe blue-to-yellow ramp for the colour-blind option. Its ten stops
+// match the published matplotlib `cividis` colormap sampled evenly at 0..9/9.
 import { rampAt, type Rgba } from "./color.ts";
 import { EMBER_RAMP, GLACIER_RAMP } from "./palette.ts";
 
 export type RampVariant = "ember" | "glacier" | "cividis";
 
 export const CIVIDIS_HEX = [
-  "#00204D",
-  "#00336F",
-  "#39486B",
-  "#575C6D",
+  "#00224E",
+  "#123570",
+  "#3B496C",
+  "#575D6D",
   "#707173",
-  "#8A8779",
-  "#A69D75",
-  "#C4B56C",
-  "#E4CF5B",
-  "#FFEA46",
+  "#8A8678",
+  "#A59C74",
+  "#C3B369",
+  "#E1CC55",
+  "#FEE838",
 ] as const;
 
 const channel = (hex: string, at: number): number => parseInt(hex.slice(at, at + 2), 16) / 255;

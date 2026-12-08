@@ -3,9 +3,9 @@ import { Heatmap } from "../components/Heatmap";
 import { ToggleChip } from "../components/Chips";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { countCells } from "../lib/casts";
-import type { IndexFile, MapsFile, TeamFile } from "../lib/data";
+import type { IndexFile, MapGeo, TeamFile } from "../lib/data";
 import { fmtInt, monthRange, pct } from "../lib/format";
-import { loadIndex, loadMaps, loadTeam } from "../lib/loader";
+import { loadIndex, loadMapGeo, loadTeam } from "../lib/loader";
 import { bodyFor, mapsByRounds } from "../lib/selectors";
 import { useAsync } from "../lib/useAsync";
 import styles from "./Views.module.css";
@@ -14,24 +14,24 @@ type IndexTeam = IndexFile["teams"][number];
 
 /** Heatmap of every cast for the team's most-played map. Loaded only while a row is hovered. */
 function Preview({ team }: { team: string }) {
-  const maps = useAsync<MapsFile>(loadMaps, "maps");
   const data = useAsync<TeamFile>(() => loadTeam(team), `team:${team}`);
-  if (maps.status === "error" || data.status === "error") {
+  const top = data.status === "ready" ? (mapsByRounds(data.data)[0] ?? "") : "";
+  const geo = useAsync<MapGeo | null>(() => (top ? loadMapGeo(top) : Promise.resolve(null)), top ? `map:${top}` : "map:none");
+  if (data.status === "error" || geo.status === "error") {
     return <ErrorState title="Preview unavailable" message="The team file could not be read." />;
   }
-  if (maps.status !== "ready" || data.status !== "ready") {
+  if (data.status !== "ready" || geo.status !== "ready") {
     return <Skeleton lines={2} label="Preview" />;
   }
-  const top = mapsByRounds(data.data)[0];
   const body = top ? bodyFor(data.data, top, "all") : null;
-  if (!top || !body) {
+  if (!top || !body || !geo.data) {
     return <EmptyState title="No maps for this team" />;
   }
   const counts = countCells(body.grids, () => true);
   return (
     <figure className={styles.preview}>
       <Heatmap
-        geo={maps.data[top]}
+        geo={geo.data}
         counts={counts}
         scale="sqrt"
         smooth={false}

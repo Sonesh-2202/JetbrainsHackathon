@@ -7,7 +7,7 @@ import { SideToggle, ToggleChip, WindowScrubber } from "../components/Chips";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import type { MapBody, Side, TeamFile } from "../lib/data";
 import { fmtInt, pct } from "../lib/format";
-import { loadIndex, loadMaps, loadTeam } from "../lib/loader";
+import { loadIndex, loadMapGeo, loadTeam } from "../lib/loader";
 import {
   agentsFor,
   binSizeMetres,
@@ -23,9 +23,9 @@ import {
   windowTotals,
 } from "../lib/selectors";
 import { useAsync } from "../lib/useAsync";
-import { parseHash, setQuery, useRoute } from "../router";
+import { navigate, parseHash, setQuery, useRoute } from "../router";
 import { CAST_GRID } from "../components/Heatmap";
-import type { IndexFile, MapsFile } from "../lib/data";
+import type { IndexFile, MapGeo } from "../lib/data";
 import styles from "./Views.module.css";
 
 interface UtilityViewProps {
@@ -105,7 +105,11 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
   const playing = q.get("play") === "1";
 
   const team = useAsync<TeamFile>(() => loadTeam(teamId), `team:${teamId}`);
-  const maps = useAsync<MapsFile>(loadMaps, "maps");
+  const resolvedMap = team.status === "ready" ? (requestedMap ?? mapsByRounds(team.data)[0] ?? "") : (requestedMap ?? "");
+  const mapGeo = useAsync<MapGeo | null>(
+    () => (resolvedMap ? loadMapGeo(resolvedMap) : Promise.resolve(null)),
+    resolvedMap ? `map:${resolvedMap}` : "map:none",
+  );
   const index = useAsync<IndexFile>(loadIndex, "index");
 
   // Replay: steps through the windows in order, then stops on the last window.
@@ -125,18 +129,19 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
     return () => window.clearInterval(id);
   }, [playing]);
 
-  if (team.status === "loading" || maps.status === "loading") {
+  if (team.status === "loading" || mapGeo.status === "loading") {
     return <Skeleton lines={6} label="Loading utility map" />;
   }
   if (team.status === "error") {
     return <ErrorState title="This team is not in the build" message={team.message} />;
   }
-  if (maps.status === "error") {
-    return <ErrorState title="Map geometry is missing" message={maps.message} />;
+  if (mapGeo.status === "error") {
+    return <ErrorState title="Map geometry is missing" message={mapGeo.message} />;
   }
   const t = team.data;
-  const map = requestedMap ?? mapsByRounds(t)[0] ?? "";
-  const geo = maps.data[map];
+  const teamMaps = mapsByRounds(t);
+  const map = resolvedMap;
+  const geo = mapGeo.data;
   if (!map || !t.maps[map] || !geo) {
     return (
       <EmptyState title={`No data for ${map} in this build`}>
@@ -147,10 +152,28 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
     );
   }
 
+  const switchMap = (nextMap: string) => {
+    if (mirror) {
+      setQuery({ map: nextMap });
+    } else {
+      navigate(`#/app/${teamId}/${nextMap}/utility${q.toString() ? `?${q}` : ""}`);
+    }
+  };
+
   const mode = excluded ? "excl1hz" : "all";
   const body = bodyFor(t, map, mode) as MapBody | null;
   const lowSampleBelow = index.status === "ready" ? index.data.thresholds.low_sample_rounds : 8;
   const reach = index.status === "ready" ? index.data.thresholds.landing_reach_units : {};
+
+  const mapStrip = (
+    <div className={styles.controls} role="group" aria-label="Map">
+      {teamMaps.map((m) => (
+        <ToggleChip key={m} pressed={m === map} onPress={() => switchMap(m)}>
+          {m}
+        </ToggleChip>
+      ))}
+    </div>
+  );
 
   const toggles = (
     <div className={styles.controls}>
@@ -185,7 +208,9 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
             {t.name} · {map}
           </h1>
         </header>
-        {toggles}
+        {mapStrip}
+        {mapStrip}
+      {toggles}
         <EmptyState title="No rounds are left after excluding 1 Hz data on this map">
           <p>
             Every complete round on this map comes from a 1 Hz series. Turn <strong>Exclude 1 Hz data</strong> off to
@@ -234,6 +259,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
         ) : null}
       </header>
 
+      {mapStrip}
       {toggles}
 
       <div className={styles.split}>

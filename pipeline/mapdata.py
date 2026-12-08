@@ -196,34 +196,63 @@ def zone_labels(artifact: MapArtifacts, grid_bins: int, near: float, mid: float)
     return labels
 
 
+def serialize_artifact(
+    artifact: MapArtifacts,
+    thresholds: Thresholds,
+    *,
+    include_walkable: bool = True,
+) -> dict[str, Any]:
+    """Serialize one map's geometry and site-relative zone labels for JSON export."""
+    payload: dict[str, Any] = {
+        "bounds": list(artifact.bounds),
+        "bins": artifact.bins,
+        "walkable_share": round(artifact.walkable_share, 4),
+        "sites": [
+            {"number": i + 1, "u": round(c.u, 4), "v": round(c.v, 4), "plants": c.count}
+            for i, c in enumerate(artifact.sites)
+        ],
+        "snapshots": artifact.snapshots,
+        "plants": artifact.plants,
+        "zones": {
+            "grid_bins": thresholds.grid_bins,
+            "labels": zone_labels(
+                artifact,
+                thresholds.grid_bins,
+                thresholds.site_band_near,
+                thresholds.site_band_mid,
+            ),
+        },
+    }
+    if include_walkable:
+        payload["walkable"] = sorted(artifact.walkable)
+    return payload
+
+
 def save_artifacts(
     path: Path,
     artifacts: dict[str, MapArtifacts],
     thresholds: Thresholds,
 ) -> None:
-    payload = {
-        name: {
-            "bounds": list(a.bounds),
-            "bins": a.bins,
-            "walkable": sorted(a.walkable),
-            "walkable_share": round(a.walkable_share, 4),
-            "sites": [
-                {"number": i + 1, "u": round(c.u, 4), "v": round(c.v, 4), "plants": c.count}
-                for i, c in enumerate(a.sites)
-            ],
-            "snapshots": a.snapshots,
-            "plants": a.plants,
-            "zones": {
-                "grid_bins": thresholds.grid_bins,
-                "labels": zone_labels(
-                    a, thresholds.grid_bins, thresholds.site_band_near, thresholds.site_band_mid
-                ),
-            },
-        }
+    """Write combined `maps.json`, per-map `maps/<map>.json`, and lightweight `maps_meta.json`."""
+    full_payload = {
+        name: serialize_artifact(a, thresholds, include_walkable=True)
+        for name, a in artifacts.items()
+    }
+    meta_payload = {
+        name: serialize_artifact(a, thresholds, include_walkable=False)
         for name, a in artifacts.items()
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    path.write_text(json.dumps(full_payload, separators=(",", ":")), encoding="utf-8")
+    (path.parent / "maps_meta.json").write_text(
+        json.dumps(meta_payload, separators=(",", ":")), encoding="utf-8"
+    )
+    maps_dir = path.parent / "maps"
+    maps_dir.mkdir(parents=True, exist_ok=True)
+    for name, map_data in full_payload.items():
+        (maps_dir / f"{name}.json").write_text(
+            json.dumps(map_data, separators=(",", ":")), encoding="utf-8"
+        )
 
 
 def load_artifacts(path: Path) -> dict[str, MapArtifacts]:

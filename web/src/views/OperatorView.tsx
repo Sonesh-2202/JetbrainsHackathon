@@ -6,13 +6,13 @@ import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { countCells } from "../lib/casts";
 import type { Side, TeamFile } from "../lib/data";
 import { fmtInt, pct } from "../lib/format";
-import { loadIndex, loadMaps, loadTeam } from "../lib/loader";
-import { binSizeMetres, bodyFor, oneHzBody, SIDE_LABEL, type WindowKey } from "../lib/selectors";
+import { loadIndex, loadMapGeo, loadTeam } from "../lib/loader";
+import { binSizeMetres, bodyFor, mapsByRounds, oneHzBody, SIDE_LABEL, type WindowKey } from "../lib/selectors";
 import { wilsonInterval } from "../lib/stats";
 import { useAsync } from "../lib/useAsync";
-import { setQuery, useRoute } from "../router";
+import { navigate, setQuery, useRoute } from "../router";
 import { CAST_GRID } from "../components/Heatmap";
-import type { IndexFile, MapsFile } from "../lib/data";
+import type { IndexFile, MapGeo } from "../lib/data";
 import styles from "./Views.module.css";
 
 const HOLD_WINDOWS: WindowKey[] = ["0-20s", "20-40s", "40s+"];
@@ -27,31 +27,51 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
   const q = route.query;
   const side: Side = q.get("side") === "attacker" ? "attacker" : "defender";
   const excluded = q.get("excl1hz") === "1";
+  const colourBlind = q.get("cb") === "1";
   const wParam = q.get("window") ?? "0-20s";
   const holdWindow: WindowKey = (HOLD_WINDOWS as string[]).includes(wParam) ? (wParam as WindowKey) : "0-20s";
 
   const team = useAsync<TeamFile>(() => loadTeam(teamId), `team:${teamId}`);
-  const maps = useAsync<MapsFile>(loadMaps, "maps");
+  const mapGeo = useAsync<MapGeo>(() => loadMapGeo(map), `map:${map}`);
   const index = useAsync<IndexFile>(loadIndex, "index");
 
-  if (team.status === "loading" || maps.status === "loading") {
+  if (team.status === "loading" || mapGeo.status === "loading") {
     return <Skeleton lines={6} label="Loading operator watch" />;
   }
   if (team.status === "error") return <ErrorState title="This team is not in the build" message={team.message} />;
-  if (maps.status === "error") return <ErrorState title="Map geometry is missing" message={maps.message} />;
+  if (mapGeo.status === "error") return <ErrorState title="Map geometry is missing" message={mapGeo.message} />;
 
   const t = team.data;
-  const geo = maps.data[map];
+  const teamMaps = mapsByRounds(t);
+  const geo = mapGeo.data;
   const mode = excluded ? "excl1hz" : "all";
   const body = bodyFor(t, map, mode);
   const one = oneHzBody(t, map);
   const lowSampleBelow = index.status === "ready" ? index.data.thresholds.low_sample_rounds : 8;
+  const rampVariant = colourBlind ? "cividis" : "ember";
+
+  const mapStrip = (
+    <div className={styles.controls} role="group" aria-label="Map">
+      {teamMaps.map((m) => (
+        <ToggleChip
+          key={m}
+          pressed={m === map}
+          onPress={() => navigate(`#/app/${teamId}/${m}/operator${q.toString() ? `?${q}` : ""}`)}
+        >
+          {m}
+        </ToggleChip>
+      ))}
+    </div>
+  );
 
   const controls = (
     <div className={styles.controls}>
       <SideToggle side={side} onChange={(s) => setQuery({ side: s })} />
       <ToggleChip pressed={excluded} onPress={() => setQuery({ excl1hz: excluded ? null : "1" })}>
         Exclude 1 Hz data
+      </ToggleChip>
+      <ToggleChip pressed={colourBlind} onPress={() => setQuery({ cb: colourBlind ? null : "1" })}>
+        Colour-blind ramp
       </ToggleChip>
     </div>
   );
@@ -65,7 +85,9 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
             {t.name} · {map}
           </h1>
         </header>
-        {controls}
+        {mapStrip}
+        {mapStrip}
+      {controls}
         <EmptyState title={`No data for ${map} with this selection`}>
           <p>Turn Exclude 1 Hz data off, or pick another map with the bracket keys.</p>
         </EmptyState>
@@ -95,6 +117,7 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
         </p>
       </header>
 
+      {mapStrip}
       {controls}
 
       <div className={styles.split}>
@@ -186,7 +209,7 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                   ))}
                 </div>
                 <div className={styles.canvasWrap}>
-                  <Heatmap geo={geo} counts={holdCounts} scale="sqrt" smooth={false} summary={holdSummary} />
+                  <Heatmap geo={geo} counts={holdCounts} scale="sqrt" smooth={false} palette={rampVariant} summary={holdSummary} />
                 </div>
                 <ScaleLegend
                   scale="sqrt"
@@ -194,6 +217,7 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                   total={holdCounts.total}
                   cellsUsed={holdCounts.cells.size}
                   bin={bin}
+                  variant={rampVariant}
                 />
                 {modeRow ? (
                   <div className={styles.forward}>

@@ -1,10 +1,12 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { ToggleChip } from "../components/Chips";
 import { ErrorState, EmptyState, Skeleton } from "../components/States";
 import { Panel } from "../components/Panel";
 import type { IndexFile, MapsFile, TeamFile } from "../lib/data";
 import { fmtInt, pct, pctRange } from "../lib/format";
-import { loadIndex, loadMaps, loadTeam } from "../lib/loader";
+import { loadIndex, loadMapsMeta, loadTeam } from "../lib/loader";
 import { generateInsights, type Insight } from "../lib/insights";
+import { mapsByRounds } from "../lib/selectors";
 import { useAsync } from "../lib/useAsync";
 import { SELF_TEAMS } from "../lib/teams";
 import styles from "./Briefing.module.css";
@@ -76,8 +78,11 @@ function CounterCard({ teamId, item }: { teamId: string; item: Insight }) {
 
 export default function BriefingView({ teamId }: { teamId: string }) {
   const team = useAsync<TeamFile>(() => loadTeam(teamId), `team:${teamId}`);
-  const maps = useAsync<MapsFile>(loadMaps, "maps");
+  const maps = useAsync<MapsFile>(loadMapsMeta, "maps_meta");
   const index = useAsync<IndexFile>(loadIndex, "index");
+  const [mapFilter, setMapFilter] = useState<string>("all");
+  const [showAllPlain, setShowAllPlain] = useState(false);
+  const [showAllCounter, setShowAllCounter] = useState(false);
   const isSelf = SELF_TEAMS.includes(teamId);
   const items = useMemo<Insight[]>(() => {
     if (team.status !== "ready" || maps.status !== "ready") return [];
@@ -93,10 +98,15 @@ export default function BriefingView({ teamId }: { teamId: string }) {
   if (index.status === "error") return <ErrorState title="Index is missing" message={index.message} />;
 
   const t = team.data;
-  const sampled = items.filter((i) => !i.lowSample);
-  const low = items.filter((i) => i.lowSample);
-  const counter = sampled.filter((i) => i.option !== undefined);
-  const plain = sampled.filter((i) => i.option === undefined);
+  const teamMaps = mapsByRounds(t);
+  const activeMap = mapFilter === "all" || teamMaps.includes(mapFilter) ? mapFilter : "all";
+  const scoped = activeMap === "all" ? items : items.filter((i) => i.map === activeMap);
+  const sampled = scoped.filter((i) => !i.lowSample);
+  const low = scoped.filter((i) => i.lowSample);
+  const counterAll = sampled.filter((i) => i.option !== undefined);
+  const plainAll = sampled.filter((i) => i.option === undefined);
+  const plain = showAllPlain ? plainAll : plainAll.slice(0, 8);
+  const counter = showAllCounter ? counterAll : counterAll.slice(0, 6);
   const titleA = isSelf ? "Our predictable tendencies" : "Ranked insights";
   const titleB = isSelf ? "What to keep an eye on in our own play" : "Counter-play: options to test";
 
@@ -111,40 +121,72 @@ export default function BriefingView({ teamId }: { teamId: string }) {
           from 1 Hz series. Every insight shows its count, its denominator and its interval. Ranking uses the lower bound
           of the interval, so small samples do not outrank large ones.
         </p>
+        <div className={styles.filters} role="group" aria-label="Filter briefing by map">
+          <ToggleChip pressed={activeMap === "all"} onPress={() => setMapFilter("all")}>
+            All maps
+          </ToggleChip>
+          {teamMaps.map((m) => (
+            <ToggleChip key={m} pressed={activeMap === m} onPress={() => setMapFilter(m)}>
+              {m}
+            </ToggleChip>
+          ))}
+        </div>
       </header>
 
       <section className={styles.block} aria-labelledby="ranked">
         <h2 id="ranked" className="label">
-          {titleA} · {sampled.length}
+          {titleA} · {plainAll.length}
         </h2>
-        {plain.length === 0 ? (
+        {plainAll.length === 0 ? (
           <EmptyState title="No insight clears the sample line in this build" />
         ) : (
-          <ol className={styles.list}>
-            {plain.map((item) => (
-              <InsightCard key={item.id} teamId={teamId} item={item} />
-            ))}
-          </ol>
+          <>
+            <ol className={styles.list}>
+              {plain.map((item) => (
+                <InsightCard key={item.id} teamId={teamId} item={item} />
+              ))}
+            </ol>
+            {plainAll.length > 8 ? (
+              <button
+                type="button"
+                className={`mono ${styles.more}`}
+                onClick={() => setShowAllPlain((v) => !v)}
+              >
+                {showAllPlain ? "Show top 8 insights" : `Show all ${plainAll.length} insights`}
+              </button>
+            ) : null}
+          </>
         )}
       </section>
 
       <section className={styles.block} aria-labelledby="counter">
         <h2 id="counter" className="label">
-          {titleB} · {counter.length}
+          {titleB} · {counterAll.length}
         </h2>
         <p className={styles.note}>
           Each option is a suggestion to test in practice. Nothing here is a lineup, a coordinate or a guarantee.
         </p>
-        {counter.length === 0 ? (
+        {counterAll.length === 0 ? (
           <EmptyState title="No option clears the sample line">
             <p>Lower-volume opponents produce fewer options. Pick another opponent from the scout select.</p>
           </EmptyState>
         ) : (
-          <ol className={styles.list}>
-            {counter.map((item) => (
-              <CounterCard key={item.id} teamId={teamId} item={item} />
-            ))}
-          </ol>
+          <>
+            <ol className={styles.list}>
+              {counter.map((item) => (
+                <CounterCard key={item.id} teamId={teamId} item={item} />
+              ))}
+            </ol>
+            {counterAll.length > 6 ? (
+              <button
+                type="button"
+                className={`mono ${styles.more}`}
+                onClick={() => setShowAllCounter((v) => !v)}
+              >
+                {showAllCounter ? "Show top 6 options" : `Show all ${counterAll.length} options`}
+              </button>
+            ) : null}
+          </>
         )}
       </section>
 

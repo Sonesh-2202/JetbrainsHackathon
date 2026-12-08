@@ -1,6 +1,16 @@
+/* Metric-matched local fallback for Big Shoulders Display 900 so text never shifts during swap. */
+@font-face {
+  font-family: "Big Shoulders Fallback";
+  src: local("Arial Bold"), local("Arial");
+  font-weight: 900;
+  size-adjust: 54%;
+  ascent-override: 155%;
+  descent-override: 35%;
+}
+
 /* Shape, type, space and motion tokens. Colour tokens are generated from src/lib/palette.ts. */
 :root {
-  --font-display: "Big Shoulders Display", "Arial Narrow", Arial, sans-serif;
+  --font-display: "Big Shoulders Display", "Big Shoulders Fallback", "Arial Narrow", Arial, sans-serif;
   --font-text: "Schibsted Grotesk", system-ui, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
 

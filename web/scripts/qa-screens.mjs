@@ -12,7 +12,13 @@ const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = resolve(webRoot, "..", "scratch", "design", "qa");
 const base = process.env.QA_URL ?? "http://127.0.0.1:4173/";
 const axeSource = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
-const widths = [390, 768, 1280, 1920];
+const viewports = [
+  [390, 900, "390"],
+  [768, 900, "768"],
+  [1280, 720, "1280x720"],
+  [1280, 900, "1280"],
+  [1920, 900, "1920"],
+];
 const routes = [
   ["landing", "#/", 1600],
   ["scout", "#/app", 600],
@@ -32,9 +38,9 @@ mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const report = [];
 
-for (const width of widths) {
+for (const [width, height, label] of viewports) {
   for (const [name, hash, wait] of routes) {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const page = await browser.newPage({ viewport: { width, height } });
     const consoleErrors = [];
     page.on("console", (m) => {
       if (m.type() === "error") consoleErrors.push(m.text());
@@ -50,9 +56,9 @@ for (const width of widths) {
       return result.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }));
     });
     const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-    const file = join(outDir, `${name}-${width}.png`);
+    const file = join(outDir, `${name}-${label}.png`);
     await page.screenshot({ path: file, fullPage: true });
-    report.push({ route: name, width, overflowPx, consoleErrors, seriousViolations: serious, allViolations: violations.length, screenshot: file });
+    report.push({ route: name, width, height, label, overflowPx, consoleErrors, seriousViolations: serious, allViolations: violations.length, screenshot: file });
     await page.close();
   }
 }

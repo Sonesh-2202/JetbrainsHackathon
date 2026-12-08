@@ -422,6 +422,10 @@
 
 /* Narrow screens: the replay is no longer pinned, so it stacks and the tabs show. */
 @media (max-width: 900px) {
+  .heroPanel {
+    height: auto;
+    min-height: 360px;
+  }
   .hero,
   .replayInner,
   .twoCol,

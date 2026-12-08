@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from pipeline.aggregate import merge_counts, merge_series, process_series
-from pipeline.build import export_team
+from pipeline.build import export_team, write_landing_summary
 from pipeline.config import Thresholds, load_thresholds
 from pipeline.geometry import (
     Center,
@@ -25,7 +25,7 @@ from pipeline.geometry import (
     zone_label,
 )
 from pipeline.landing import estimate_landing
-from pipeline.mapdata import MapArtifacts, build_artifacts
+from pipeline.mapdata import MapArtifacts, build_artifacts, save_artifacts
 from pipeline.operator import OperatorTracker, classify_hold, holders_in_state
 from pipeline.stats import is_low_sample, share, wilson_interval
 from pipeline.utility import load_ability_classes
@@ -577,3 +577,67 @@ def test_export_team_wilson_and_operator_fields() -> None:
     assert payload["coverage"]["series"] == 1
     assert payload["coverage"]["rounds"] == 18
     assert payload["mode"] == "opponent"
+
+
+def test_save_artifacts_splits_maps_and_meta(tmp_path: Path) -> None:
+    thresholds = load_thresholds()
+    artifacts = {
+        "haven": MapArtifacts(
+            name="haven",
+            bounds=BOUNDS,
+            bins=thresholds.silhouette_bins,
+            walkable=frozenset({1, 2, 3}),
+            sites=[Center(0.5, 0.5, 10)],
+            snapshots=50,
+            plants=10,
+        )
+    }
+    save_artifacts(tmp_path / "maps.json", artifacts, thresholds)
+    full = json.loads((tmp_path / "maps.json").read_text(encoding="utf-8"))
+    single = json.loads((tmp_path / "maps" / "haven.json").read_text(encoding="utf-8"))
+    meta = json.loads((tmp_path / "maps_meta.json").read_text(encoding="utf-8"))
+    assert single == full["haven"]
+    assert "walkable" not in meta["haven"]
+    assert meta["haven"]["sites"] == full["haven"]["sites"]
+    assert meta["haven"]["zones"] == full["haven"]["zones"]
+
+
+def test_write_landing_summary_extracts_hero_and_mirror(tmp_path: Path) -> None:
+    thresholds = load_thresholds()
+    artifacts = {
+        "haven": MapArtifacts(
+            name="haven",
+            bounds=BOUNDS,
+            bins=thresholds.silhouette_bins,
+            walkable=frozenset({1, 2}),
+            sites=[],
+            snapshots=10,
+            plants=0,
+        )
+    }
+    exported = {
+        "52324": {
+            "name": "FlyQuest Red",
+            "maps": {"haven": {"rounds": {"defender": 10}, "utility": [], "grids": {}}},
+            "by_rate": {"1hz": {"maps": {}}},
+        },
+        "79": {
+            "name": "Cloud9",
+            "maps": {
+                "lotus": {
+                    "utility": [
+                        {"side": "defender", "class": "placeable", "rounds_with": 12},
+                        {"side": "defender", "class": "placeable", "rounds_with": 71},
+                    ]
+                }
+            },
+        },
+    }
+    out = tmp_path / "landing.json"
+    write_landing_summary(out, exported, artifacts, thresholds)
+    landing = json.loads(out.read_text(encoding="utf-8"))
+    assert landing["hero"]["team_id"] == "52324"
+    assert landing["hero"]["geo"]["walkable"] == [1, 2]
+    assert landing["hero"]["body"]["rounds"] == {"defender": 10}
+    assert landing["mirror"]["team_id"] == "79"
+    assert landing["mirror"]["top"]["rounds_with"] == 71
