@@ -1,0 +1,78 @@
+{
+  "_comment": "Hand-made synthetic mini-fixture dataset for Skyline Scout end-to-end tests. NOT derived from licensed GRID data.",
+  "games": [
+    {
+      "series_id": "990001",
+      "game_id": "syn-game-1",
+      "team1_id": "team-alpha",
+      "team1_name": "Alpha Squad",
+      "team1_score": 2,
+      "team2_id": "team-beta",
+      "team2_name": "Beta Five",
+      "team2_score": 0,
+      "map": "lotus",
+      "patch": "12.00",
+      "started_at": "2025-02-01T10:00:00Z",
+      "session_valid": true
+    }
+  ],
+  "bounds": { "min": { "x": -100.0, "y": -50.0 }, "max": { "x": 100.0, "y": 50.0 } },
+  "series_990001": {
+    "rounds": [
+      {
+        "number": 1,
+        "freeze_at": "2025-02-01T10:00:00.000Z",
+        "live_at": "2025-02-01T10:00:10.000Z",
+        "end_at": "2025-02-01T10:00:50.000Z",
+        "winner": "team-alpha",
+        "sides": { "team-alpha": "defender", "team-beta": "attacker" },
+        "alpha_op_start": "p-alpha-1",
+        "alpha_op_end": "p-alpha-2",
+        "plant": { "at": "2025-02-01T10:00:35.000Z", "player": "p-beta-1", "x": 40.0, "y": 10.0 },
+        "casts": [
+          {
+            "event_id": "syn-cast-1",
+            "at": "2025-02-01T10:00:04.000Z",
+            "team": "team-alpha",
+            "side": "defender",
+            "player": "p-alpha-2",
+            "ability": "trapwire",
+            "slot": "ABILITY_1",
+            "x": 20.0,
+            "y": 5.0,
+            "vx": 1.0,
+            "vy": 0.0,
+            "gap_ms": 200
+          }
+        ]
+      },
+      {
+        "number": 2,
+        "freeze_at": "2025-02-01T10:01:00.000Z",
+        "live_at": "2025-02-01T10:01:10.000Z",
+        "end_at": "2025-02-01T10:01:45.000Z",
+        "winner": "team-alpha",
+        "sides": { "team-alpha": "defender", "team-beta": "attacker" },
+        "alpha_op_start": null,
+        "alpha_op_end": null,
+        "plant": { "at": "2025-02-01T10:01:30.000Z", "player": "p-beta-1", "x": 42.0, "y": 12.0 },
+        "casts": [
+          {
+            "event_id": "syn-cast-2",
+            "at": "2025-02-01T10:01:15.000Z",
+            "team": "team-beta",
+            "side": "attacker",
+            "player": "p-beta-1",
+            "ability": "cloudburst",
+            "slot": "GRENADE",
+            "x": -30.0,
+            "y": 0.0,
+            "vx": 1.0,
+            "vy": 0.0,
+            "gap_ms": 200
+          }
+        ]
+      }
+    ]
+  }
+}

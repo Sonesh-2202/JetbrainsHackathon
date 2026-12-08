@@ -1,48 +1,55 @@
 # Skyline Scout
 
-A visual VALORANT scouting tool for Cloud9 coaches: where opponents place their utility, how they use the Operator, and how sure we are ("14 / 18 rounds"). Built for the Cloud9 x JetBrains Sky's The Limit Hackathon 2026, Category 1.
-
-Status: the data pipeline works on the GRID starter data (rounds, utility casts, validation against official scores). The web app and live demo come later.
+A visual VALORANT scouting tool for Cloud9 coaches: where opponents place their utility, how they use the Operator, and how sure we are ("88 / 141 rounds", 95% Wilson intervals, 1 Hz sampling flags, and data-backed counter-play options). Built for the Cloud9 x JetBrains Sky's The Limit Hackathon 2026, Category 1.
 
 ## Data is not included
 
-This repository contains code, docs and aggregate results only. The GRID match data is licensed for the hackathon and is never committed here. To rebuild the results, get the official starter repo and point the pipeline at it:
+This repository contains code, tests (with hand-made synthetic fixtures in `tests/fixtures/`), and documentation only. The GRID match data is licensed for the hackathon and is never committed here. To rebuild aggregates from your own clone of the starter repo:
 
 ```bash
 git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hackathon-2026-grid-starter.git
 cd stl-hackathon-2026-grid-starter && git sparse-checkout set val val-ability-supplements meta
 ```
 
-The pipeline looks for the data in `$STL_DATA_DIR`, then `./stl-hackathon-2026-grid-starter`, then `../stl-hackathon-2026-grid-starter`. All of these locations are gitignored.
+Point the pipeline at your clone using `STL_DATA_DIR`, or place the clone at `./stl-hackathon-2026-grid-starter` or `../stl-hackathon-2026-grid-starter`. All of these paths are gitignored.
 
-## Quick start
+## Quick start (tests without licensed data)
 
 ```bash
 python -m venv .venv
-.venv/bin/pip install -e ".[dev]"          # Windows: .venv\Scripts\pip
+.venv/bin/pip install -e ".[dev]"          # Windows: .venv\Scripts\pip install -e ".[dev]"
 .venv/bin/python scripts/install_hooks.py  # pre-push data-leak check
-.venv/bin/python -m pytest -q
-.venv/bin/python -m pipeline.cli smoke 2748743   # streams one series, prints counts only
+.venv/bin/python -m pytest -q              # runs unit + synthetic end-to-end fixture tests
 ```
 
-Python 3.14+ reads `.zst` with the standard library. Older versions install `zstandard` automatically.
+Python 3.14+ reads `.zst` with the standard library (`compression.zstd`). Python 3.12–3.13 installs `zstandard` automatically.
 
-### Pipeline commands (need the data repo)
+## Running on your own clone of the data repo
+
+Set `STL_DATA_DIR=/path/to/stl-hackathon-2026-grid-starter` (PowerShell: `$env:STL_DATA_DIR = "C:\path\to\stl-hackathon-2026-grid-starter"`), then run:
 
 ```bash
-.venv/bin/python -m pipeline.cli validate --sample 60          # rounds vs official per-game scores
-.venv/bin/python -m pipeline.cli heatmap --team 79 --map lotus # binned casts, written to scratch/
-.venv/bin/python -m pipeline.cli ability-check --sample 60     # writes docs/ability-class-check.md
-.venv/bin/python -m pipeline.cli build --workers 16            # aggregates for the demo teams (make data)
+# 1. Stream one series or validate rounds vs official scores
+.venv/bin/python -m pipeline.cli smoke 2748743
+.venv/bin/python -m pipeline.cli validate --sample 60
+
+# 2. Build aggregates for the demo teams (or a subset via --teams 79,52324)
+.venv/bin/python -m pipeline.cli build --workers 16 --teams 79,3429,96,1079,81,52324
+
+# 3. Sync aggregates into the static web app, run JS tests, build, and preview
+cd web
+npm install
+npm run data:sync
+npm test
+npm run build
+npm run preview
 ```
 
-The build writes JSON to `scratch/aggregates/` (gitignored). The format is in `docs/aggregate-format.md`. Caches live in `cache/`, so a rerun only re-exports.
-
-Command output is counts only. Files go to the gitignored `scratch/` folder, except the generated doc in `docs/`.
+On Windows PowerShell, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. Aggregates are written to `scratch/aggregates/` (gitignored) and copied into `web/public/data/` (gitignored) by `npm run data:sync`; see `docs/aggregate-format.md`.
 
 ## Data safety
 
-`scripts/check_no_data.py --history` fails if any data file, extract or copy of the metadata tables has ever been committed. It runs as a git pre-push hook.
+`scripts/check_no_data.py --history` fails if any data file, extract, or copy of the metadata tables has ever been committed. It runs as a git pre-push hook.
 
 ## License
 

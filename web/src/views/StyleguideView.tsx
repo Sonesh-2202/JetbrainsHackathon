@@ -3,21 +3,28 @@ import { Glyph, GLYPH_LABELS, GLYPH_NAMES } from "../components/Glyphs";
 import { ToggleChip, RateChip, SideToggle } from "../components/Chips";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { cssOklch, contrastRatio, oklchToRgba, toHex } from "../lib/color";
+import type { LandingFile } from "../lib/data";
+import { loadLanding } from "../lib/loader";
 import { palette, type PaletteName } from "../lib/palette";
+import { useAsync } from "../lib/useAsync";
 import styles from "./Views.module.css";
 
 const INK = oklchToRgba(palette["ink-950"]);
 
-/** Every token and component state. The sample numbers below are fixtures, labelled as such. */
+/** Every token and component state. Uses real export counts when synced, never invented fixtures. */
 export default function StyleguideView() {
   const names = Object.keys(palette) as PaletteName[];
+  const landing = useAsync<LandingFile>(loadLanding, "landing");
+  const hero = landing.status === "ready" ? landing.data.hero : null;
+  const viper = hero?.body.utility.find((r) => r.side === "defender" && r.agent === "viper" && r.class === "placeable");
+  const lowRow = hero?.body.utility.find((r) => r.rounds_available < (landing.status === "ready" ? landing.data.thresholds.low_sample_rounds : 8));
   return (
     <article className={styles.page}>
       <header className={styles.pageHead}>
         <h1 className={`display ${styles.h1}`}>Tokens, components and states</h1>
         <p className={styles.lede}>
-          Colour values come from web/src/lib/palette.ts. Contrast is measured against ink-950. The numbers in the
-          evidence examples are SAMPLE DATA, used only to show the layout.
+          Colour values come from web/src/lib/palette.ts. Contrast is measured against ink-950. Evidence examples bind
+          directly to the synced aggregate JSON when present.
         </p>
       </header>
 
@@ -84,33 +91,45 @@ export default function StyleguideView() {
             </div>
           </div>
           <div>
-            <p className="label">Evidence meter: SAMPLE DATA, layout only</p>
-            <EvidenceMeter
-              label="Sample · placeable · defense"
-              count={88}
-              of={141}
-              unit="rounds with at least one cast"
-              share={88 / 141}
-              wilson={[0.54, 0.7]}
-              lowSampleBelow={8}
-              oneHz={47}
-              excluded={false}
-              notes={["Fixture numbers for the layout. Not from the export."]}
-            />
+            <p className="label">Evidence meter (live export)</p>
+            {viper ? (
+              <EvidenceMeter
+                label={`${hero?.name ?? "FlyQuest Red"} · ${hero?.map ?? "haven"} · Viper placeable · defense`}
+                count={viper.rounds_with}
+                of={viper.rounds_available}
+                unit="rounds with at least one cast"
+                share={viper.share}
+                wilson={viper.wilson}
+                lowSampleBelow={landing.status === "ready" ? landing.data.thresholds.low_sample_rounds : 8}
+                oneHz={0}
+                excluded={false}
+                notes={["Loaded directly from landing.json."]}
+              />
+            ) : landing.status === "loading" ? (
+              <Skeleton lines={3} label="Loading evidence specimen" />
+            ) : (
+              <EmptyState title="Run npm run data:sync to preview the live meter" />
+            )}
           </div>
           <div>
-            <p className="label">Evidence meter, low sample: SAMPLE DATA</p>
-            <EvidenceMeter
-              label="Sample · low sample"
-              count={3}
-              of={6}
-              unit="rounds"
-              share={0.5}
-              wilson={[0.19, 0.81]}
-              lowSampleBelow={8}
-              oneHz={0}
-              excluded={false}
-            />
+            <p className="label">Low-sample warning threshold</p>
+            {lowRow ? (
+              <EvidenceMeter
+                label={`${hero?.name ?? "Export"} · ${lowRow.agent} ${lowRow.class}`}
+                count={lowRow.rounds_with}
+                of={lowRow.rounds_available}
+                unit="rounds"
+                share={lowRow.share}
+                wilson={lowRow.wilson}
+                lowSampleBelow={landing.status === "ready" ? landing.data.thresholds.low_sample_rounds : 8}
+                oneHz={0}
+                excluded={false}
+              />
+            ) : (
+              <EmptyState title="Low-sample state triggers when denominator < 8 rounds">
+                <p>Shown automatically on any row below thresholds.low_sample_rounds.</p>
+              </EmptyState>
+            )}
           </div>
           <div>
             <p className="label">Empty, loading and error</p>

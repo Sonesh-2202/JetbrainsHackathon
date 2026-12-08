@@ -1,6 +1,6 @@
 # Skyline Scout tasks. On Windows without make, run the commands on the right directly.
 PY ?= .venv/bin/python
-.PHONY: setup test lint check-data smoke hooks data
+.PHONY: setup test lint check-data smoke hooks data web web-test
 setup:
 	python3 -m venv .venv
 	$(PY) -m pip install -e ".[dev]"
@@ -19,3 +19,7 @@ hooks:
 # scratch/ are gitignored. On Windows without make: .venv\Scripts\python -m pipeline.cli build
 data:
 	$(PY) -m pipeline.cli build --workers 16
+web-test:
+	cd web && npm test
+web:
+	cd web && npm run data:sync && npm run build
