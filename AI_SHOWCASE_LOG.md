@@ -238,3 +238,18 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - First version of `scripts/verify_insights.py` ran single-threaded and had a `NameError` in the synthetic helper call (`_synthetic_state` instead of `_full_state`) caught by `pytest` and `ruff`. Parallelized to 16 workers and fixed the helper.
 
 **Human changes:** none (unanswered open questions left blank as instructed).
+
+## 2026-12-08 · Phase 5 hardening, synthetic fixtures, and fresh-clone test · Antigravity (IDE agent)
+
+**Prompt:** User confirmed Devpost registration is done, asked how many phases remain, then instructed: "Start Phase 5".
+
+**Result:**
+- **Synthetic mini-fixture dataset (`tests/fixtures/synthetic_dataset.json`, `tests/test_fixtures.py`):** Added a hand-made 2-round synthetic dataset (stored as plain `.json` rather than `.zst`/`.jsonl`/`.csv` so `scripts/check_no_data.py` never flags it) and an end-to-end test that materializes it into `tmp_path` and runs `pipeline.build.build` across Pass 1, Pass 2, rate identity checks, and JSON exports (`91 passed`).
+- **Hardening audits:** AST type-hint audit across `pipeline/` and `scripts/` found 0 missing parameter/return annotations on public functions; `TODO`/`FIXME` scan across Python + `web/src/` found 0 matches; internal `href` check and dead-file scan in `web/src/` found 0 broken routes or unused modules.
+- **Fixture removal & judge instructions (`web/src/views/StyleguideView.tsx`, `Makefile`, `README.md`):** Replaced hardcoded `SAMPLE DATA` fixture meters in `StyleguideView.tsx` with live `landing.json` data (verified in Edge: 0 console errors, `has SAMPLE DATA: false`). Added `web` and `web-test` targets to `Makefile` and updated `README.md` with step-by-step judge build/preview instructions (`STL_DATA_DIR`, `--teams`, `npm run data:sync && npm run build`). `web/dist` size is `7.74 MB`.
+- **Fresh-clone verification:** Cloned `37ef456` into `%TEMP%\skyline_fresh_check`, created a fresh `.venv`, installed `-e ".[dev]"`, ran `pytest -q` (91 passed), `pipeline.cli smoke 2748743`, `pipeline.cli validate --sample 5` (14/14 games match), `pipeline.cli build --teams 3429 --workers 16` (`identity 3429: PASS`), `web/` `npm ci && npm run data:sync && npm test && npm run build`, and `scripts/check_no_data.py --history` (clean).
+
+**Mistakes the AI made, and how they were caught:**
+- First run of `tests/test_fixtures.py` failed with `KeyError: 'title'` because `pipeline.index.load_val_games` requires `title`, `game_number`, and `winner_team_id` columns in `meta/games.csv`. Caught immediately by `pytest` and fixed.
+
+**Human changes:** confirmed Devpost registration is complete (left `[H]` checkbox for the human to tick per AGENTS.md rule 8).
