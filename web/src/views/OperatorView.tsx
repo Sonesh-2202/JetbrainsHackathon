@@ -165,7 +165,7 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                 </thead>
                 <tbody>
                   {op.holders.map((h) => (
-                    <tr key={h.player}>
+                    <tr key={`${h.player}-${h.agent}`}>
                       <td className="mono">{h.agent}</td>
                       <td className="mono">{h.player}</td>
                       <td className="mono">{h.rounds}</td>
@@ -188,6 +188,16 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
               </span>
               <span className="mono">Next round</span>
             </div>
+            {op?.handoff_targets && op.handoff_targets.length > 0 ? (
+              <p className={`mono ${styles.caption}`}>
+                Mid-round pickups:{" "}
+                {op.handoff_targets
+                  .slice(0, 4)
+                  .map((t) => `${t.agent} (${t.player}): ${t.count}`)
+                  .join(" · ")}
+                .
+              </p>
+            ) : null}
             <p className={`mono ${styles.caption}`}>
               Players are shown by feed ID, not by name. Agents come from the feed&apos;s character field.
             </p>

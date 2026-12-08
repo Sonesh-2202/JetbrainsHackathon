@@ -43,8 +43,8 @@ from pipeline.replay import effective_events, game_id_of
 from pipeline.rounds import Round, parse_time
 from pipeline.utility import Cast
 
-# phase3-1: per-rate subsets, rounds and casts split by rate. Older cached partials are not reused.
-CODE_VERSION = "phase3-2"
+# phase4-2: detect mid-round Operator handoffs via includesFullState snapshots too.
+CODE_VERSION = "phase4-2"
 PARTIAL_KEYS = (
     "rounds",
     "rounds_by_rate",
@@ -61,6 +61,7 @@ PARTIAL_KEYS = (
     "op_bought",
     "op_handoff_round",
     "op_handoff_between",
+    "op_handoff_target",
     "op_holder",
     "hold_grid",
     "hold_mode",
@@ -178,6 +179,7 @@ def process_series(
     prev_end: dict[tuple[str, str], str | None] = {}
     plant_site: dict[tuple[str, int], int] = {}
     op_holders: list[tuple[str, str, str, str, str]] = []  # team, map, side, player, game|round
+    op_handoff_pickups: list[tuple[str, str, str, str]] = []  # team, map, side, player
     samples: list[_Sample] = []
 
     for envelope, event in effective_events(read_jsonl_zst(feed), analysis.plan):
@@ -224,6 +226,21 @@ def process_series(
                         _bump(teams[team]["op_handoff_between"], key)
             continue
 
+        if active is not None and event.get("includesFullState") and game_id == active.game_id:
+            live_holders = holders_in_state(state, active.game_id)
+            for team, side in active.sides.items():
+                team_holders = sorted(p for p, tid in live_holders.items() if tid == team)
+                current = tracker.holder.get(team)
+                if not team_holders:
+                    if current is not None:
+                        tracker.drop(team, current)
+                elif current is not None and current not in team_holders:
+                    new_holder = team_holders[0]
+                    if tracker.pick_up(team, new_holder) and team in teams:
+                        map_name = active.map_name or "?"
+                        _bump(teams[team]["op_handoff_round"], f"{map_name}|{side}")
+                        op_handoff_pickups.append((team, map_name, side, new_holder))
+
         if etype == "game-ended-round":
             number = _round_number((event.get("target") or {}).get("id"))
             round_obj = round_by_key.get((game_id or "", number or -1))
@@ -243,10 +260,12 @@ def process_series(
                     if etype == "player-pickedUp-item":
                         if tracker.pick_up(team, player) and team in teams:
                             side = active.sides.get(team, "?")
+                            map_name = active.map_name or "?"
                             _bump(
                                 teams[team]["op_handoff_round"],
-                                f"{active.map_name or '?'}|{side}",
+                                f"{map_name}|{side}",
                             )
+                            op_handoff_pickups.append((team, map_name, side, player))
                     else:
                         tracker.drop(team, player)
             continue
@@ -289,11 +308,15 @@ def process_series(
                         )
                     )
 
-    # ---- Operator holders, now that characters are known -----------------------------------
+    # ---- Operator holders and handoff targets, now that characters are known ----------------
     for team, map_name, side, player, _game in op_holders:
         if team in teams:
             agent = characters.get(player, "unknown")
             _bump(teams[team]["op_holder"], f"{map_name}|{side}|{player}|{agent}")
+    for team, map_name, side, player in op_handoff_pickups:
+        if team in teams:
+            agent = characters.get(player, "unknown")
+            _bump(teams[team]["op_handoff_target"], f"{map_name}|{side}|{player}|{agent}")
 
     # ---- hold positions and forward/passive labels ----------------------------------------
     for s in samples:

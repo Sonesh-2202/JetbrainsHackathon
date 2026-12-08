@@ -9,7 +9,7 @@
 import type { MapBody, MapsFile, Side, TeamFile } from "./data.ts";
 import { wilsonInterval } from "./stats.ts";
 
-export type InsightKind = "utility" | "timing" | "concentration" | "operator" | "hold" | "avoided";
+export type InsightKind = "utility" | "timing" | "concentration" | "operator" | "hold" | "handoff" | "avoided";
 
 export interface Insight {
   id: string;
@@ -153,7 +153,7 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
         if (concentration && concentration.share >= 0.2) out.push(concentration);
       }
 
-      // Operator: how often the team buys it on this side.
+      // Operator: how often the team buys it on this side, plus mid-round handoff pickup targets.
       const op = body.operator[side];
       if (op && op.rounds > 0 && op.bought > 0) {
         const item = build(
@@ -172,6 +172,55 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
           minN,
         );
         if (item) out.push(item);
+
+        const topTarget = op.handoff_targets?.[0];
+        if (op.handoffs_in_round > 0 && topTarget && topTarget.count > 0 && topTarget.count <= op.handoffs_in_round) {
+          const handoff = build(
+            {
+              id: `handoff|${prefix}|${map}|${side}|${topTarget.player}|${topTarget.agent}`,
+              kind: "handoff",
+              map,
+              side,
+              headline: `When the Operator changes hands mid-round on ${map} ${sideWord}, ${topTarget.agent} (player ${topTarget.player}) picks it up in ${topTarget.count} of ${op.handoffs_in_round} handoffs.`,
+              count: topTarget.count,
+              of: op.handoffs_in_round,
+              caveat: "Counts mid-round pickups by another teammate after a drop or death; small handoff counts vary by round survival.",
+              source: `teams/${prefix}.json maps.${map}.operator.${side}.handoff_targets`,
+            },
+            minN,
+          );
+          if (handoff) out.push(handoff);
+        }
+      }
+
+      // Operator hold modes: forward vs passive angle share by time window on defense.
+      if (side === "defender") {
+        for (const w of ["0-20s", "20-40s", "40s+"] as const) {
+          const mode = body.hold_mode[w];
+          if (!mode || mode.samples <= 0) continue;
+          const forwardShare = mode.forward / mode.samples;
+          const isForward = forwardShare >= 0.35;
+          const hold = build(
+            {
+              id: `hold|${prefix}|${map}|${side}|${w}`,
+              kind: "hold",
+              map,
+              side,
+              headline: isForward
+                ? `Defender Operator holds forward angles in ${mode.forward} of ${mode.samples} position samples (${WINDOW_WORD[w]}) on ${map}.`
+                : `Defender Operator plays passive angles in ${mode.passive} of ${mode.samples} position samples (${WINDOW_WORD[w]}) on ${map}.`,
+              count: isForward ? mode.forward : mode.passive,
+              of: mode.samples,
+              caveat: "Hold denominators are event position samples (not rounds) from rounds with a bomb plant.",
+              option: isForward
+                ? `Expect forward Operator contact in ${WINDOW_WORD[w]}; clear or smoke off forward sightlines before committing.`
+                : `Operator tends to hold deep in ${WINDOW_WORD[w]}; take outer map space cleanly before hitting site.`,
+              source: `teams/${prefix}.json maps.${map}.hold_mode.${w}`,
+            },
+            minN,
+          );
+          if (hold) out.push(hold);
+        }
       }
 
       // Avoided cells: labelled site cells on this side with no casts at all.
@@ -212,7 +261,18 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
       }
     }
   }
-  return rank(out);
+  return dedupe(rank(out));
+}
+
+/** Remove duplicate insights sharing the same id or identical scoped claim. */
+export function dedupe(items: Insight[]): Insight[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = `${item.kind}|${item.map}|${item.side}|${item.headline}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** Rank: sampled insights first, by the interval lower bound; low-sample insights after them. */

@@ -176,8 +176,26 @@ Pairs tested: 38. Pairs with enough casts at both rates: 37. Median r 0.7641, me
 - A 1 Hz track is coarser, so cast positions from 1 Hz series carry more interpolation error. The check cannot separate that error from the confounds above.
 - Practical reading: agreement is moderate. Treat 1 Hz-heavy cells as less certain, and show the 1 Hz share beside every number. The app offers an Exclude 1 Hz data toggle for this reason.
 
+## Phase 4: curated insight cross-check against raw feeds
+
+Command: `.venv\Scripts\python.exe scripts\verify_insights.py`. It streams the raw `.jsonl.zst` feeds and ability supplements independently (no shared logic with `pipeline/aggregate.py`, `pipeline/rounds.py`, or `pipeline/utility.py`), applies its own `!`-reversal stack and `session_valid == True` filter from `meta/games.csv`, and re-derives six curated insights across four team-map pairs.
+
+| # | Insight | Independent raw count | Exported aggregate | Agree |
+|---|---|---:|---:|:---:|
+| 1 | FlyQuest Red Haven def Viper placeable (rounds + 95% Wilson) | 88 / 141 (`[0.5419, 0.6998]`) | 88 / 141 (`[0.5419, 0.6998]`) | yes |
+| 2 | FlyQuest Red Haven def placeable buy-phase timing | 426 / 489 | 426 / 489 | yes |
+| 3 | FlyQuest Red Haven def Operator bought at freezetime end | 45 / 141 | 45 / 141 | yes |
+| 4 | Cloud9 Pearl def Operator mid-round handoffs (`includesFullState` live snapshots) | 8 | 8 | yes |
+| 5 | Cloud9 Lotus def Vyse placeable (self-scout) | 71 / 134 | 71 / 134 | yes |
+| 6 | G2 Esports Lotus def Omen smoke (rounds + 95% Wilson) | 120 / 146 (`[0.7519, 0.8755]`) | 120 / 146 (`[0.7519, 0.8755]`) | yes |
+
+8 of 8 checks (including the two Wilson intervals) agree exactly.
+
+Note on mid-round Operator handoffs: inspecting 12 FlyQuest Red Haven series showed 0 `player-pickedUp-item` / `player-dropped-item` events with `target.id == "operator"` (those events only fire for `spike` in the VALORANT feed). Mid-round handoffs are therefore detected from live-round `includesFullState` inventory snapshots (`player-completed-plantBomb`, `game-ended-round`) when the freezetime-end holder no longer carries `operator` and a teammate does.
+
 ## Tests
 
-- `pytest`: 86 passed (synthetic fixtures only; `tests/test_pipeline_core.py`, `tests/test_phase2.py`, `tests/test_io.py`, `tests/test_rates.py`, `tests/test_sampling.py`).
-- `ruff check pipeline scripts tests`: clean.
-- `scripts/check_no_data.py --history`: prints nothing. A scan of all 72 history object names found no data files, data repo paths, `docs_user/` paths, root `AGENTS.md`, or workspace files.
+- `pytest`: 90 passed (synthetic fixtures only; `tests/test_pipeline_core.py`, `tests/test_phase2.py`, `tests/test_io.py`, `tests/test_rates.py`, `tests/test_sampling.py`).
+- `npm test` (`web/`): 12 passed (`stats.test.ts`, `selectors.test.ts`, `insights.test.ts`).
+- `ruff check pipeline scripts tests` & `ruff format --check`: clean.
+- `scripts/check_no_data.py --history`: prints nothing (clean).

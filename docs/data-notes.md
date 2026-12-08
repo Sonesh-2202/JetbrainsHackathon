@@ -81,7 +81,7 @@ Cloud9 (79) and Cloud9 GC (3429) are the self-scouting subjects. NRG meets the 6
 - Inventory items look like `{"id": "operator", "name": "...", "quantity", "equipped", "stashed"}`. Item IDs seen in full states: `classic, heavyshield, lightshield, phantom, vandal, shorty, melee, sheriff, ghost, guardian, spike, operator, bandit, spectre, marshal, stinger, judge, bulldog, frenzy`. The **Operator ID is `operator`**, and the Odin wasn't seen in this sample.
 - `weaponKills` uses the same IDs as keys.
 - Operator holders at `round-ended-freezetime` are readable from the full state. Example: in 2748765, MIBR's aspas (jett) had the Operator in 23 defense rounds.
-- Pick-ups and drops: `player-pickedUp-item` / `player-dropped-item` with `target.id = <item id>`.
+- Pick-ups and drops: `player-pickedUp-item` / `player-dropped-item` with `target.id = <item id>` only fire for `spike` in the real VALORANT feeds (0 `operator` item events across 12 FlyQuest Red Haven series). Mid-round Operator handoffs are observed from `includesFullState` live-round snapshots (`player-completed-plantBomb`, `game-ended-round`) when the freezetime-end holder no longer holds `operator` and a teammate now holds it.
 
 ## Bomb plants
 - `player-completed-plantBomb` is a full-state event. The planter's position is `actor.state.game.position`. **The event has no site label**, only `objectives` with completion counts, so sites must be found by clustering plant positions.

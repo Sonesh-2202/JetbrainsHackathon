@@ -31,9 +31,27 @@ test("every insight is internally consistent and carries its reason", (t) => {
     assert.ok(i.count <= i.of, i.id);
     assert.ok(i.wilson[0] <= i.share + 1e-9 && i.share <= i.wilson[1] + 1e-9, i.id);
     assert.ok(i.caveat.length > 0, i.id);
-    if (i.kind === "timing" || i.kind === "concentration" || i.kind === "operator" || i.kind === "avoided") {
+    if (i.kind === "timing" || i.kind === "concentration" || i.kind === "operator" || i.kind === "hold" || i.kind === "avoided") {
       assert.ok(i.option && i.option.length > 0, `${i.id} needs an option to test`);
     }
+  }
+});
+
+test("hold and handoff insights are generated with valid denominators", (t) => {
+  const team = read<TeamFile>("teams/52324.json");
+  const maps = read<MapsFile>("maps.json");
+  if (!team || !maps) return t.skip("web/public/data not built");
+  const items = generateInsights(team, maps, 8);
+  const holds = items.filter((i) => i.kind === "hold");
+  assert.ok(holds.length > 0, "hold insights generated");
+  for (const h of holds) {
+    assert.equal(h.side, "defender");
+    assert.ok(h.count <= h.of && h.of > 0);
+  }
+  const handoffs = items.filter((i) => i.kind === "handoff");
+  assert.ok(handoffs.length > 0, "handoff insights generated when mid-round handoffs exist");
+  for (const hf of handoffs) {
+    assert.ok(hf.count <= hf.of && hf.of > 0);
   }
 });
 

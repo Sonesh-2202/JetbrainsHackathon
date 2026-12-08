@@ -38,6 +38,12 @@ export interface OperatorHolder {
   rounds: number;
 }
 
+export interface OperatorHandoffTarget {
+  player: string;
+  agent: string;
+  count: number;
+}
+
 export interface OperatorSide {
   rounds: number;
   bought: number;
@@ -47,6 +53,7 @@ export interface OperatorSide {
   handoffs_in_round: number;
   handoffs_between_rounds: number;
   holders: OperatorHolder[];
+  handoff_targets?: OperatorHandoffTarget[];
 }
 
 export interface HoldMode {

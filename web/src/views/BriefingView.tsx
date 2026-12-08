@@ -17,13 +17,17 @@ const KIND_LABEL: Record<Insight["kind"], string> = {
   concentration: "Concentration",
   operator: "Operator",
   hold: "Hold",
+  handoff: "Handoff",
   avoided: "Avoided cells",
 };
 
 function target(teamId: string, item: Insight): string {
   const base = `#/app/${teamId}/${item.map}`;
   const side = `side=${item.side}`;
-  if (item.kind === "operator" || item.kind === "hold") return `${base}/operator?${side}`;
+  if (item.kind === "operator" || item.kind === "hold" || item.kind === "handoff") {
+    const extra = item.kind === "hold" ? `&window=${encodeURIComponent(item.id.split("|")[4] ?? "0-20s")}` : "";
+    return `${base}/operator?${side}${extra}`;
+  }
   if (item.kind === "utility") {
     const agent = item.id.split("|")[4];
     const cls = item.id.split("|")[5];

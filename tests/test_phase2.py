@@ -534,6 +534,114 @@ def test_process_series_end_to_end_on_synthetic_feed(tmp_path: Path) -> None:
     assert team["op_bought"] == {"lotus|attacker": 1}
     assert team["op_holder"] == {"lotus|attacker|p1|jett": 1}
     assert team["op_handoff_round"] == {"lotus|attacker": 1}
+    assert team["op_handoff_target"] == {"lotus|attacker|p2|sova": 1}
+
+
+def test_full_state_mid_round_operator_handoff_without_item_events(tmp_path: Path) -> None:
+    """When item events only cover spike, full-state round-end snapshots still detect handoffs."""
+    sides = {T1: "attacker", T2: "defender"}
+    state_start = _full_state(sides, {"p1": T1})
+    state_end = _full_state(sides, {"p2": T1})
+    delta = {"id": "900002", "games": [{"id": "game-fs"}]}
+    envelopes = [
+        _envelope(
+            1,
+            "2025-01-01T12:00:00.000Z",
+            _event(
+                "gsr",
+                "game-started-round",
+                {"type": "game", "id": "game-fs"},
+                {"type": "round", "id": "round-1", "state": {"sequenceNumber": 1}},
+                seriesStateDelta=delta,
+            ),
+        ),
+        _envelope(
+            2,
+            "2025-01-01T12:00:00.000Z",
+            _event(
+                "rsf",
+                "round-started-freezetime",
+                {"type": "round", "id": "round-1"},
+                {"type": "freezetime", "id": "freezetime-1"},
+                includesFullState=True,
+                seriesState=state_start,
+                seriesStateDelta=delta,
+            ),
+        ),
+        _envelope(
+            3,
+            "2025-01-01T12:00:05.000Z",
+            _event(
+                "ref",
+                "round-ended-freezetime",
+                {"type": "round", "id": "round-1"},
+                {"type": "freezetime", "id": "freezetime-1"},
+                includesFullState=True,
+                seriesState=state_start,
+                seriesStateDelta=delta,
+            ),
+        ),
+        _envelope(
+            4,
+            "2025-01-01T12:00:40.000Z",
+            _event(
+                "won",
+                "team-won-round",
+                {"type": "team", "id": T1},
+                {
+                    "type": "round",
+                    "id": "round-1",
+                    "stateDelta": {"teams": [{"id": T1, "won": True, "winType": "timeExpired"}]},
+                },
+                seriesStateDelta=delta,
+            ),
+            _event(
+                "ger",
+                "game-ended-round",
+                {"type": "game", "id": "game-fs"},
+                {"type": "round", "id": "round-1"},
+                includesFullState=True,
+                seriesState=state_end,
+                seriesStateDelta=delta,
+            ),
+        ),
+    ]
+    # Replace game id inside state_start/end to match game-fs
+    for st in (state_start, state_end):
+        st["games"][0]["id"] = "game-fs"
+    feed = tmp_path / "val" / "events_900002_grid.jsonl.zst"
+    feed.parent.mkdir(parents=True, exist_ok=True)
+    with zstd.open(feed, "wt", encoding="utf-8") as f:
+        for env in envelopes:
+            f.write(json.dumps(env) + "\n")
+    thresholds = load_thresholds()
+    classes = load_ability_classes()
+    walkable = frozenset(range(thresholds.silhouette_bins * thresholds.silhouette_bins))
+    artifacts = {
+        "lotus": MapArtifacts(
+            name="lotus",
+            bounds=BOUNDS,
+            bins=thresholds.silhouette_bins,
+            walkable=walkable,
+            sites=[],
+            snapshots=0,
+            plants=0,
+        )
+    }
+    partial = process_series(
+        tmp_path,
+        "900002",
+        classes,
+        thresholds,
+        artifacts,
+        frozenset({T1, T2}),
+        {"game-fs"},
+        {"game-fs": ("12.00", "2025-01-01T12:00:00Z")},
+    )
+    team = partial["teams"][T1]
+    assert team["op_bought"] == {"lotus|attacker": 1}
+    assert team["op_handoff_round"] == {"lotus|attacker": 1}
+    assert team["op_handoff_target"] == {"lotus|attacker|p2|sova": 1}
     # The defending team is not a subject team for this test's own data, but its round counts.
     assert partial["teams"][T2]["rounds"] == {"lotus|defender": 1}
 

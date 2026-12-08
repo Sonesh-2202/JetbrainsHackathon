@@ -218,3 +218,23 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - Initial `LandingView` optimizations left Mobile LCP at 2.9 s -> 2.7 s due to `React.lazy` waterfall + `SplitText` re-splitting `<h1>` after `fonts.ready`; dynamic-importing GSAP/Lenis and importing `LandingView` directly dropped Mobile LCP to 0.8 s.
 
 **Human changes:** none yet. Open items requiring human input remain in `CHECKLIST_README.md` (Q1–Q3, Q7–Q16, and `[H]` admin/submission items).
+
+## 2026-12-08 · Phase 4 insight engine & raw-feed verification · Antigravity (IDE agent)
+
+**Prompt:** User confirmed unanswered open questions stay blank and asked to move to Phase 4 if Phase 3 is done; resume work per AGENTS.md, complete Phase 4 unchecked tasks, run tests + data-leak check, update checklist + progress log + AI_SHOWCASE_LOG.md, commit, and summarize.
+
+**Result:**
+- **Real-data Operator handoff discovery & fix (`pipeline/aggregate.py`, `pipeline/build.py`, `docs/data-notes.md`, `docs/aggregate-format.md`):**
+  - When adding `op_handoff_target` to export who picks up the Operator mid-round, inspection of the rebuilt JSON showed `handoffs_in_round: 0` across all 6 teams. Probing 12 FlyQuest Red Haven series directly revealed that `player-pickedUp-item` / `player-dropped-item` in the real VALORANT GRID feeds **only fire for `spike` (140 pickups / 94 drops in series `2792964`), never for `operator` (0 events)**.
+  - Updated `pipeline/aggregate.py` (`CODE_VERSION = "phase4-2"`) to also detect mid-round Operator handoffs from `includesFullState` live-round inventory snapshots (`player-completed-plantBomb`, `game-ended-round`) whenever the freezetime-end holder no longer holds `operator` and a teammate does. Rebuilt Pass 2 across all 111 series (`identity: PASS` on all 6 teams), surfacing real mid-round handoffs (e.g., Cloud9 Pearl defense: 8, FlyQuest Red Haven defense: 6, Sentinels Pearl defense: 6) and their pickup targets (`handoff_targets`). Added a synthetic full-state handoff unit test (`test_full_state_mid_round_operator_handoff_without_item_events`).
+- **Operator hold & handoff insights (`web/src/lib/insights.ts`, `web/src/lib/insights.test.ts`, `web/src/views/OperatorView.tsx`, `web/src/views/BriefingView.tsx`):**
+  - Added ranked `"hold"` insights (split by `0-20s`, `20-40s`, `40s+` with forward/passive counts, Wilson intervals, and counter-play options), ranked `"handoff"` insights naming the primary pickup player/agent, and insight deduplication. Displayed mid-round pickup targets in `OperatorView.tsx`.
+- **Independent raw-feed verification (`scripts/verify_insights.py`, `docs/validation.md`):**
+  - Built `scripts/verify_insights.py` (parallelized across 16 workers, sharing no logic with `pipeline/aggregate.py`, `rounds.py`, or `utility.py`) to independently re-derive 6 curated insights across FlyQuest Red, Cloud9, and G2 Esports directly from raw `.jsonl.zst` feeds and supplements; **8 of 8 checks** (counts + Wilson intervals) agreed with the exported JSON. Recorded results in `docs/validation.md`.
+- **Checks:** `pytest -q` 90 passed, `ruff check` & `ruff format --check` clean, `npm test` 12/12 passed, `npm run build` clean, `verify-web.mjs` 19/19 passed, `scripts/check_no_data.py --history` clean.
+
+**Mistakes the AI made, and how they were caught:**
+- Initially assumed `player-pickedUp-item` would populate `op_handoff_target` on real feeds because the synthetic test (`test_process_series_end_to_end_on_synthetic_feed`) emitted a `player-pickedUp-item` `operator` event. Caught by the new `insights.test.ts` failing against real exported data (`handoffs_in_round` was 0 everywhere), then inspecting the raw feeds.
+- First version of `scripts/verify_insights.py` ran single-threaded and had a `NameError` in the synthetic helper call (`_synthetic_state` instead of `_full_state`) caught by `pytest` and `ruff`. Parallelized to 16 workers and fixed the helper.
+
+**Human changes:** none (unanswered open questions left blank as instructed).

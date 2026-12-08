@@ -48,6 +48,7 @@ Keys in a team file are `|`-separated.
 - `handoffs_in_round`: pick-ups of an Operator by a player other than the last holder in the same round.
 - `handoffs_between_rounds`: the holder at the start of a round differs from the holder at the end of the previous round in the same game.
 - `holders`: `{player, agent, rounds}` for each player who held it. `player` is the feed's player ID, not a name.
+- `handoff_targets`: `{player, agent, count}` for each player who picked up the Operator during an in-round handoff.
 
 ## Hold modes
 

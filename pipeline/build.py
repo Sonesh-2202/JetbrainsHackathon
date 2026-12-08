@@ -512,6 +512,12 @@ def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
             for parts in [k.split("|")]
             if parts[0] == map_name and parts[1] == side
         ]
+        handoff_targets = [
+            {"player": parts[2], "agent": parts[3], "count": n}
+            for k, n in data.get("op_handoff_target", {}).items()
+            for parts in [k.split("|")]
+            if parts[0] == map_name and parts[1] == side
+        ]
         map_block(map_name)["operator"].setdefault(side, {}).update(
             {
                 "rounds": rounds_n,
@@ -522,6 +528,7 @@ def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
                 "handoffs_in_round": data["op_handoff_round"].get(key, 0),
                 "handoffs_between_rounds": data["op_handoff_between"].get(key, 0),
                 "holders": sorted(holders, key=lambda h: -h["rounds"]),
+                "handoff_targets": sorted(handoff_targets, key=lambda h: -h["count"]),
             }
         )
     for key, grid in data["hold_grid"].items():
