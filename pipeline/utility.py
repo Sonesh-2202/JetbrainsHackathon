@@ -82,6 +82,13 @@ def load_ability_classes(path: Path = ABILITY_CLASS_FILE) -> dict[str, str]:
     return mapping
 
 
+def load_semi_placeables(path: Path = ABILITY_CLASS_FILE) -> tuple[str, ...]:
+    """Return sorted ability slugs tagged as semi-placeable in `config/abilities.yaml`."""
+    with path.open(encoding="utf-8") as f:
+        config = yaml.safe_load(f) or {}
+    return tuple(sorted(str(s) for s in (config.get("semi_placeable") or [])))
+
+
 def classify(ability: str | None, slot: str, classes: dict[str, str]) -> str:
     if slot == ULTIMATE_SLOT:
         return "ultimate"

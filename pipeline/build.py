@@ -8,6 +8,7 @@ organizers answer open question 2 about publishing binned data).
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections import defaultdict
 from collections.abc import Iterable
@@ -25,8 +26,8 @@ from pipeline.aggregate import (
     process_series,
     rate_identity_errors,
 )
-from pipeline.config import Thresholds
-from pipeline.index import GameRow, load_val_games
+from pipeline.config import Thresholds, load_callouts
+from pipeline.index import GameRow, load_val_games, load_val_players
 from pipeline.io import feed_path
 from pipeline.mapdata import (
     MapArtifacts,
@@ -37,6 +38,7 @@ from pipeline.mapdata import (
 )
 from pipeline.rates import BY_RATE_KEYS, EXCL_1HZ, RATES
 from pipeline.stats import is_low_sample, share, wilson_interval
+from pipeline.utility import load_semi_placeables
 
 SELF_TEAMS = {"79": "Cloud9", "3429": "Cloud9 GC"}
 SIDES = ("attacker", "defender")
@@ -140,8 +142,10 @@ def build(
     )
 
     artifacts = build_artifacts(scans, thresholds)
-    save_artifacts(out_dir / "maps.json", artifacts, thresholds)
+    callouts = load_callouts()
+    save_artifacts(out_dir / "maps.json", artifacts, thresholds, callouts=callouts)
     digest = artifact_digest(artifacts)
+    csv_players = load_val_players(data_dir)
 
     # ---- pass 2: subject teams --------------------------------------------------------------
     subject = frozenset(teams)
@@ -184,7 +188,7 @@ def build(
     failed = {team: found[:3] for team, found in errors.items() if found}
     if failed:
         raise RuntimeError(f"rate identity failed, nothing exported. First errors: {failed}")
-    export(out_dir, merged, artifacts, thresholds, names, teams, key)
+    export(out_dir, merged, artifacts, thresholds, names, teams, key, player_names=csv_players)
     return report
 
 
@@ -218,14 +222,18 @@ def export(
     names: dict[str, str],
     teams: list[str],
     cache_key_value: str,
+    *,
+    player_names: dict[str, str] | None = None,
 ) -> None:
     """Write one JSON per team plus an index. Binned counts with denominators and Wilson bounds."""
     teams_dir = out_dir / "teams"
     teams_dir.mkdir(parents=True, exist_ok=True)
+    semi_placeable = load_semi_placeables()
     index: dict[str, Any] = {
         "code_version": CODE_VERSION,
         "cache_key": cache_key_value,
         "thresholds": thresholds.__dict__,
+        "semi_placeable": list(semi_placeable),
         "maps_file": "maps.json",
         "maps_dir": "maps",
         "maps_meta_file": "maps_meta.json",
@@ -244,6 +252,8 @@ def export(
             merged,
             thresholds,
             rates=merged["rates"].get(team),
+            player_names=player_names,
+            semi_placeable=frozenset(semi_placeable),
         )
         exported_payloads[team] = payload
         path = teams_dir / f"{team}.json"
@@ -335,6 +345,36 @@ def write_landing_summary(
     path.write_text(json.dumps(landing, separators=(",", ":")), encoding="utf-8")
 
 
+def _hist_percentile(hist: dict[str, int], q: float) -> int | None:
+    total = sum(hist.values())
+    if total <= 0:
+        return None
+    target = max(1, math.ceil(q * total))
+    acc = 0
+    for sec in sorted(int(k) for k in hist):
+        acc += hist[str(sec)]
+        if acc >= target:
+            return sec
+    return None
+
+
+def _referenced_players(data: dict[str, Any]) -> set[str]:
+    pids: set[str] = set()
+    for key in data.get("op_holder", {}):
+        parts = key.split("|")
+        if len(parts) >= 3:
+            pids.add(parts[2])
+    for key in data.get("op_handoff_target", {}):
+        parts = key.split("|")
+        if len(parts) >= 3:
+            pids.add(parts[2])
+    for key in data.get("rounds_with_player", {}):
+        parts = key.split("|")
+        if len(parts) >= 3:
+            pids.add(parts[2])
+    return pids
+
+
 def export_team(
     team: str,
     name: str,
@@ -342,6 +382,9 @@ def export_team(
     merged: dict[str, Any],
     thresholds: Thresholds,
     rates: dict[str, dict[str, Any]] | None = None,
+    *,
+    player_names: dict[str, str] | None = None,
+    semi_placeable: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Shape one team's merged counts into the JSON the web app reads.
 
@@ -355,12 +398,21 @@ def export_team(
     low_rate = data.get("low_rate_casts", 0)
     low_lo, low_hi = wilson_interval(low_rate, casts_total, z)
 
+    feed_names = data.get("player_names") or {}
+    csv_names = player_names or {}
+    players = {
+        pid: csv_names.get(pid) or feed_names.get(pid) or pid
+        for pid in sorted(_referenced_players(data))
+        if pid != "unknown"
+    }
+
     team_rounds = sum(data["rounds"].values())  # one count per round this team played
     patches = sorted(p for p in data.get("patch_games", {}) if p)
     return {
         "team_id": team,
         "name": name,
         "mode": "self" if team in SELF_TEAMS else "opponent",
+        "players": players,
         "coverage": {
             "series": data.get("series", 0),
             "games": len(data.get("games", {})),
@@ -378,8 +430,11 @@ def export_team(
             "note": "Rounds count each complete round once per team on its side. Low-rate casts "
             "come from 1 Hz movement samples (VCT Americas 2025).",
         },
-        "maps": build_maps(data, z, low_n),
-        "by_rate": {key: {"maps": build_maps(subsets[key], z, low_n)} for key in BY_RATE_KEYS},
+        "maps": build_maps(data, z, low_n, semi_placeable=semi_placeable),
+        "by_rate": {
+            key: {"maps": build_maps(subsets[key], z, low_n, semi_placeable=semi_placeable)}
+            for key in BY_RATE_KEYS
+        },
     }
 
 
@@ -424,7 +479,13 @@ def _rate_counts(data: dict[str, Any], map_names: set[str]) -> dict[str, dict[st
     return out
 
 
-def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
+def build_maps(
+    data: dict[str, Any],
+    z: float,
+    low_n: int,
+    *,
+    semi_placeable: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
     """Per-map blocks from one set of counts.
 
     The all-rate maps and each rate subset are built here, so they always have the same keys.
@@ -438,11 +499,21 @@ def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
                 "rounds": {},
                 "utility": [],
                 "utility_by_class": [],
+                "utility_by_slug": [],
+                "utility_by_player": [],
                 "grids": {},
+                "slug_grids": {},
+                "player_grids": {},
                 "landing_estimate": {},
+                "timing_stats": {},
+                "economy": {},
+                "plant_sites": [],
+                "patches": {},
                 "operator": {},
+                "operator_impact": {},
                 "hold_grids": {},
                 "hold_mode": {},
+                "hold_by_site": {},
             },
         )
 
@@ -494,13 +565,143 @@ def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
                 "low_sample": is_low_sample(available, low_n),
             }
         )
+    for key, with_n in data.get("rounds_with_slug", {}).items():
+        map_name, side, agent, cls, slug = key.split("|")
+        available = data["rounds"].get(f"{map_name}|{side}", 0)
+        lo, hi = wilson_interval(with_n, available, z)
+        map_block(map_name)["utility_by_slug"].append(
+            {
+                "side": side,
+                "agent": agent,
+                "class": cls,
+                "slug": slug,
+                "semi_placeable": slug in semi_placeable,
+                "rounds_with": with_n,
+                "rounds_available": available,
+                "share": share(with_n, available),
+                "wilson": [round(lo, 4), round(hi, 4)],
+                "low_sample": is_low_sample(available, low_n),
+                "casts": data.get("casts_slug", {}).get(key, 0),
+            }
+        )
+    for key, with_n in data.get("rounds_with_player", {}).items():
+        map_name, side, player_id, agent, cls = key.split("|")
+        available = data["rounds"].get(f"{map_name}|{side}", 0)
+        lo, hi = wilson_interval(with_n, available, z)
+        map_block(map_name)["utility_by_player"].append(
+            {
+                "side": side,
+                "player": player_id,
+                "agent": agent,
+                "class": cls,
+                "rounds_with": with_n,
+                "rounds_available": available,
+                "share": share(with_n, available),
+                "wilson": [round(lo, 4), round(hi, 4)],
+                "low_sample": is_low_sample(available, low_n),
+                "casts": data.get("casts_player", {}).get(key, 0),
+            }
+        )
 
     for key, grid in data["grid"].items():
         map_name, rest = key.split("|", 1)
         map_block(map_name)["grids"][rest] = _sparse(grid)
+    for key, grid in data.get("slug_grid", {}).items():
+        map_name, rest = key.split("|", 1)
+        map_block(map_name)["slug_grids"][rest] = _sparse(grid)
+    for key, grid in data.get("player_grid", {}).items():
+        map_name, rest = key.split("|", 1)
+        map_block(map_name)["player_grids"][rest] = _sparse(grid)
     for key, grid in data["landing"].items():
         map_name, rest = key.split("|", 1)
         map_block(map_name)["landing_estimate"][rest] = _sparse(grid)
+
+    for key, hist in data.get("timing_hist", {}).items():
+        map_name, side, cls = key.split("|")
+        total = sum(hist.values())
+        pre = sum(n for sec, n in hist.items() if int(sec) < 0)
+        map_block(map_name)["timing_stats"][f"{side}|{cls}"] = {
+            "casts": total,
+            "p25": _hist_percentile(hist, 0.25),
+            "median": _hist_percentile(hist, 0.50),
+            "p75": _hist_percentile(hist, 0.75),
+            "pre_round": pre,
+            "pre_round_share": share(pre, total),
+        }
+
+    for key, r_count in data.get("econ_rounds", {}).items():
+        map_name, side, tier = key.split("|")
+        wins = data.get("econ_wins", {}).get(key, 0)
+        op_b = data.get("econ_op_bought", {}).get(key, 0)
+        econ_side = map_block(map_name)["economy"].setdefault(side, {})
+        econ_side[tier] = {
+            "rounds": r_count,
+            "wins": wins,
+            "win_rate": share(wins, r_count),
+            "op_bought": op_b,
+            "op_rate": share(op_b, r_count),
+        }
+
+    plant_by_map: dict[str, dict[str, int]] = defaultdict(dict)
+    for key, n in data.get("plant_sites", {}).items():
+        map_name, site_id = key.split("|")
+        plant_by_map[map_name][site_id] = n
+    for map_name, sites in plant_by_map.items():
+        total_plants = sum(sites.values())
+        block = map_block(map_name)
+        for site_id, n in sorted(sites.items()):
+            wins = data.get("plant_site_wins", {}).get(f"{map_name}|{site_id}", 0)
+            block["plant_sites"].append(
+                {
+                    "site": site_id,
+                    "plants": n,
+                    "share": share(n, total_plants),
+                    "wins": wins,
+                    "win_rate": share(wins, n),
+                }
+            )
+
+    for key, n in data.get("patch_rounds", {}).items():
+        map_name, patch, side = key.split("|")
+        p_block = map_block(map_name)["patches"].setdefault(
+            patch, {"rounds": {}, "op_bought": {}, "class_rounds": {}}
+        )
+        p_block["rounds"][side] = n
+    for key, n in data.get("patch_op_bought", {}).items():
+        map_name, patch, side = key.split("|")
+        p_block = map_block(map_name)["patches"].setdefault(
+            patch, {"rounds": {}, "op_bought": {}, "class_rounds": {}}
+        )
+        p_block["op_bought"][side] = n
+    for key, n in data.get("patch_class_rounds", {}).items():
+        map_name, patch, side, cls = key.split("|")
+        p_block = map_block(map_name)["patches"].setdefault(
+            patch, {"rounds": {}, "op_bought": {}, "class_rounds": {}}
+        )
+        p_block["class_rounds"][f"{side}|{cls}"] = n
+
+    op_win_data = data.get("op_win", {})
+    for key in data["rounds"]:
+        map_name, side = key.split("|")
+        w_won = op_win_data.get(f"{key}|with_op|won", 0)
+        w_lost = op_win_data.get(f"{key}|with_op|lost", 0)
+        wo_won = op_win_data.get(f"{key}|without_op|won", 0)
+        wo_lost = op_win_data.get(f"{key}|without_op|lost", 0)
+        w_tot = w_won + w_lost
+        wo_tot = wo_won + wo_lost
+        if w_tot > 0 or wo_tot > 0:
+            w_lo, w_hi = wilson_interval(w_won, w_tot, z)
+            wo_lo, wo_hi = wilson_interval(wo_won, wo_tot, z)
+            map_block(map_name)["operator_impact"][side] = {
+                "with_op_rounds": w_tot,
+                "with_op_wins": w_won,
+                "with_op_win_rate": share(w_won, w_tot),
+                "with_op_wilson": [round(w_lo, 4), round(w_hi, 4)],
+                "without_op_rounds": wo_tot,
+                "without_op_wins": wo_won,
+                "without_op_win_rate": share(wo_won, wo_tot),
+                "without_op_wilson": [round(wo_lo, 4), round(wo_hi, 4)],
+            }
 
     for key, bought in data["op_bought"].items():
         map_name, side = key.split("|")
@@ -531,6 +732,7 @@ def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
                 "handoff_targets": sorted(handoff_targets, key=lambda h: -h["count"]),
             }
         )
+
     for key, grid in data["hold_grid"].items():
         map_name, rest = key.split("|", 1)
         map_block(map_name)["hold_grids"][rest] = _sparse(grid)
@@ -538,6 +740,12 @@ def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
         map_name, window, mode = key.split("|")
         block = map_block(map_name)["hold_mode"].setdefault(window, {"forward": 0, "passive": 0})
         block[mode] = n
+    for key, n in data.get("hold_site_mode", {}).items():
+        map_name, site_id, mode = key.split("|")
+        s_block = map_block(map_name)["hold_by_site"].setdefault(
+            site_id, {"forward": 0, "passive": 0}
+        )
+        s_block[mode] = n
     for block in maps.values():
         for counts in block["hold_mode"].values():
             total = counts["forward"] + counts["passive"]
@@ -548,6 +756,14 @@ def build_maps(data: dict[str, Any], z: float, low_n: int) -> dict[str, Any]:
                     "share_forward": share(counts["forward"], total),
                     "wilson_forward": [round(lo, 4), round(hi, 4)],
                     "low_sample": is_low_sample(total, low_n),
+                }
+            )
+        for counts in block["hold_by_site"].values():
+            total = counts["forward"] + counts["passive"]
+            counts.update(
+                {
+                    "samples": total,
+                    "share_forward": share(counts["forward"], total),
                 }
             )
 

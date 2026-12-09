@@ -1,0 +1,4 @@
+# Optional human-verified site callout overrides (A / B / C) per map.
+# Keys under `maps.<map>` map data-derived site IDs (`site-1`, `site-2`, `site-3`, sorted by
+# plant count) to callout names. Left empty until a human verifies each map's site labels.
+maps: {}

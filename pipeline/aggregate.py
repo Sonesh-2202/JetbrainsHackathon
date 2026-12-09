@@ -22,10 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pipeline.analyze import analyze_series
 from pipeline.config import Thresholds
 from pipeline.geometry import cell_index, normalize, time_bucket
-from pipeline.io import feed_path, read_jsonl_zst
+from pipeline.io import feed_path, read_jsonl_zst, supplement_path
 from pipeline.landing import estimate_landing
 from pipeline.mapdata import PLANT_EVENT, MapArtifacts
 from pipeline.operator import OPERATOR_ITEM, OperatorTracker, classify_hold, holders_in_state
@@ -39,12 +38,12 @@ from pipeline.rates import (
     mixed_count,
     series_rate,
 )
-from pipeline.replay import effective_events, game_id_of
-from pipeline.rounds import Round, parse_time
-from pipeline.utility import Cast
+from pipeline.replay import effective_events, game_id_of, plan_replay
+from pipeline.rounds import RoundBuilder, parse_time
+from pipeline.utility import Cast, FeedCast, feed_cast_from_event, join_casts
 
-# phase4-2: detect mid-round Operator handoffs via includesFullState snapshots too.
-CODE_VERSION = "phase4-2"
+# overhaul-a1: single-pass stream + handles, slugs, timing, economy, sites, patches.
+CODE_VERSION = "overhaul-a1"
 PARTIAL_KEYS = (
     "rounds",
     "rounds_by_rate",
@@ -54,6 +53,23 @@ PARTIAL_KEYS = (
     "casts_by_rate",
     "rounds_with",
     "rounds_with_class",
+    "rounds_with_slug",
+    "casts_slug",
+    "slug_grid",
+    "rounds_with_player",
+    "casts_player",
+    "player_grid",
+    "timing_hist",
+    "econ_rounds",
+    "econ_wins",
+    "econ_op_bought",
+    "op_win",
+    "plant_sites",
+    "plant_site_wins",
+    "hold_site_mode",
+    "patch_rounds",
+    "patch_op_bought",
+    "patch_class_rounds",
     "grid",
     "landing",
     "landing_total",
@@ -65,6 +81,7 @@ PARTIAL_KEYS = (
     "op_holder",
     "hold_grid",
     "hold_mode",
+    "player_names",
 )
 
 
@@ -91,18 +108,39 @@ def _round_number(round_id: str | None) -> int | None:
         return None
 
 
-def _player_position(
-    state: dict[str, Any], game_id: str, player_id: str
-) -> tuple[float, float] | None:
+def _positions_in_state(state: dict[str, Any], game_id: str) -> dict[str, tuple[float, float]]:
+    positions: dict[str, tuple[float, float]] = {}
     for game in state.get("games") or []:
         if game.get("id") != game_id:
             continue
         for team in game.get("teams") or []:
             for player in team.get("players") or []:
-                if player.get("id") == player_id and player.get("position"):
-                    pos = player["position"]
-                    return float(pos["x"]), float(pos["y"])
-    return None
+                pid = player.get("id")
+                pos = player.get("position")
+                if pid and pos:
+                    positions[pid] = (float(pos["x"]), float(pos["y"]))
+    return positions
+
+
+def _loadouts_in_state(state: dict[str, Any], game_id: str) -> dict[str, int]:
+    loadouts: dict[str, int] = {}
+    for game in state.get("games") or []:
+        if game.get("id") != game_id:
+            continue
+        for team in game.get("teams") or []:
+            tid = team.get("id")
+            lv = team.get("loadoutValue")
+            if tid and lv is not None:
+                loadouts[tid] = int(lv)
+    return loadouts
+
+
+def _economy_tier(loadout_value: int, thresholds: Thresholds) -> str:
+    if loadout_value <= thresholds.eco_max_loadout:
+        return "eco"
+    if loadout_value <= thresholds.half_max_loadout:
+        return "half"
+    return "full"
 
 
 @dataclass
@@ -129,19 +167,126 @@ def process_series(
 ) -> dict[str, Any]:
     """Aggregate one series for the subject teams. Returns a JSON-able partial.
 
+    Streams the feed twice (reversal plan, then one combined pass for rounds, casts,
+    characters, Operator, economy, plants and hold samples).
     `game_info` maps game ID to (patch, started_at) from meta/games.csv.
     """
     edges = thresholds.window_edges
     bins = thresholds.grid_bins
-    analysis = analyze_series(data_dir, series_id, classes, valid_game_ids)
-    rounds = analysis.rounds
-    complete = [r for r in rounds if r.complete]
-    round_by_key = {(r.game_id, r.number): r for r in rounds}
     feed = feed_path(data_dir, series_id)
+    plan = plan_replay(read_jsonl_zst(feed))
+    supplement = supplement_path(data_dir, series_id)
+    has_supplement = supplement.exists()
+
+    builder = RoundBuilder(series_id)
+    feed_casts: dict[str, FeedCast] = {}
+    characters: dict[str, str] = {}
+    player_names: dict[str, str] = {}
+    event_count = 0
+    first_at: str | None = None
+
+    cur_key: tuple[str, int] | None = None
+    start_holders: dict[tuple[str, int], dict[str, str]] = {}
+    start_loadouts: dict[tuple[str, int], dict[str, int]] = {}
+    round_events: dict[tuple[str, int], list[tuple[Any, ...]]] = defaultdict(list)
+    round_plants: dict[tuple[str, int], tuple[float, float]] = {}
+    round_snapshots: dict[tuple[str, int], list[tuple[str, dict[str, tuple[float, float]]]]] = (
+        defaultdict(list)
+    )
+    ended_cleanly: set[tuple[str, int]] = set()
+
+    for envelope, event in effective_events(read_jsonl_zst(feed), plan):
+        event_count += 1
+        if first_at is None:
+            first_at = envelope["occurredAt"]
+        builder.feed(envelope, event)
+        if has_supplement:
+            fc = feed_cast_from_event(event)
+            if fc is not None:
+                feed_casts[fc.grid_event_id] = fc
+
+        etype = event["type"]
+        state = event.get("seriesState") or {}
+        game_id = game_id_of(event)
+        for game in state.get("games") or []:
+            for team in game.get("teams") or []:
+                for player in team.get("players") or []:
+                    pid = player.get("id")
+                    if not pid:
+                        continue
+                    character = player.get("character")
+                    if character and pid not in characters:
+                        characters[pid] = (
+                            character.get("id") if isinstance(character, dict) else str(character)
+                        )
+                    pname = player.get("name")
+                    if pname and pid not in player_names:
+                        player_names[pid] = str(pname)
+
+        if etype == "round-started-freezetime":
+            cur_key = None
+            continue
+
+        if etype == "round-ended-freezetime":
+            cur_key = None
+            number = _round_number((event.get("actor") or {}).get("id"))
+            if (
+                game_id
+                and game_id in valid_game_ids
+                and number is not None
+                and event.get("includesFullState")
+            ):
+                cur_key = (game_id, number)
+                start_holders[cur_key] = holders_in_state(state, game_id)
+                start_loadouts[cur_key] = _loadouts_in_state(state, game_id)
+                round_events.pop(cur_key, None)
+                round_plants.pop(cur_key, None)
+                round_snapshots.pop(cur_key, None)
+            continue
+
+        if cur_key is not None and game_id == cur_key[0]:
+            if event.get("includesFullState"):
+                round_events[cur_key].append(("full_state", holders_in_state(state, cur_key[0])))
+            if etype == "game-ended-round":
+                ended_cleanly.add(cur_key)
+                cur_key = None
+                continue
+            target_id = (event.get("target") or {}).get("id")
+            if (
+                etype in ("player-pickedUp-item", "player-dropped-item")
+                and target_id == OPERATOR_ITEM
+            ):
+                actor = event.get("actor") or {}
+                team = (actor.get("state") or {}).get("teamId")
+                player = actor.get("id")
+                if team and player:
+                    round_events[cur_key].append(("item", etype, team, player))
+                continue
+            if etype == PLANT_EVENT and cur_key not in round_plants:
+                actor_state = (event.get("actor") or {}).get("state") or {}
+                pos = (actor_state.get("game") or {}).get("position")
+                if pos:
+                    round_plants[cur_key] = (float(pos["x"]), float(pos["y"]))
+            positions = _positions_in_state(state, cur_key[0])
+            if positions:
+                round_snapshots[cur_key].append((envelope["occurredAt"], positions))
+
+    rounds = builder.finalize()
+    if valid_game_ids is not None:
+        rounds = [r for r in rounds if r.game_id in valid_game_ids]
+    complete = [r for r in rounds if r.complete]
+    casts: list[Cast] = []
+    if has_supplement:
+        casts, join_stats = join_casts(
+            read_jsonl_zst(supplement), feed_casts, rounds, classes, valid_game_ids
+        )
+        casts_joined = join_stats.kept
+    else:
+        casts_joined = 0
 
     # The series rate uses every cast in the series, not only the subject teams' casts.
     threshold = thresholds.rate_threshold_ms
-    gaps = [c.frame_gap_ms for c in analysis.casts if c.frame_gap_ms is not None]
+    gaps = [c.frame_gap_ms for c in casts if c.frame_gap_ms is not None]
     rate = series_rate(gaps, threshold)
     mixed = mixed_count(gaps, rate, threshold)
     gap_median = statistics.median(gaps) if gaps else None
@@ -150,11 +295,14 @@ def process_series(
     # Round denominators: every complete round counts once for each subject team on its side.
     team_games: dict[str, set[str]] = defaultdict(set)
     for r in complete:
+        patch = game_info.get(r.game_id, ("", ""))[0]
         for team, side in r.sides.items():
             if team in teams and r.map_name:
                 key = f"{r.map_name}|{side}"
                 _bump(teams[team]["rounds"], key)
                 _bump(teams[team]["rounds_by_rate"], f"{key}|{rate}")
+                if patch:
+                    _bump(teams[team]["patch_rounds"], f"{r.map_name}|{patch}|{side}")
                 team_games[team].add(r.game_id)
     for team, game_ids in team_games.items():
         data = teams[team]
@@ -170,137 +318,110 @@ def process_series(
             data["started_min"] = min(starts)
             data["started_max"] = max(starts)
 
-    # ---- pass over effective events: characters, Operator, plants, hold positions ----------
-    characters: dict[str, str] = {}
-    event_count = 0
-    first_at: str | None = None
+    # ---- replay complete rounds for Operator, economy, plant sites, and hold positions ----
     tracker = OperatorTracker()
-    active: Round | None = None
     prev_end: dict[tuple[str, str], str | None] = {}
     plant_site: dict[tuple[str, int], int] = {}
-    op_holders: list[tuple[str, str, str, str, str]] = []  # team, map, side, player, game|round
+    op_holders: list[tuple[str, str, str, str]] = []  # team, map, side, player
     op_handoff_pickups: list[tuple[str, str, str, str]] = []  # team, map, side, player
     samples: list[_Sample] = []
 
-    for envelope, event in effective_events(read_jsonl_zst(feed), analysis.plan):
-        event_count += 1
-        if first_at is None:
-            first_at = envelope["occurredAt"]
-        etype = event["type"]
-        state = event.get("seriesState") or {}
-        game_id = game_id_of(event)
-        for game in state.get("games") or []:
-            for team in game.get("teams") or []:
-                for player in team.get("players") or []:
-                    character = player.get("character")
-                    if character and player.get("id") and player["id"] not in characters:
-                        characters[player["id"]] = (
-                            character.get("id") if isinstance(character, dict) else str(character)
-                        )
-
-        if etype == "round-started-freezetime":
-            active = None
+    for r in complete:
+        rkey = (r.game_id, r.number)
+        if rkey not in start_holders:
             continue
+        holders = start_holders[rkey]
+        loadouts = start_loadouts.get(rkey, {})
+        teams_in_round = list(r.sides)
+        start = tracker.start_round(holders, teams_in_round)
+        map_name = r.map_name or "?"
+        patch = game_info.get(r.game_id, ("", ""))[0]
 
-        if etype == "round-ended-freezetime":
-            active = None
-            number = _round_number((event.get("actor") or {}).get("id"))
-            round_obj = round_by_key.get((game_id or "", number or -1))
-            if round_obj is None or not round_obj.complete or not event.get("includesFullState"):
-                continue
-            holders = holders_in_state(state, round_obj.game_id)
-            teams_in_round = list(round_obj.sides)
-            start = tracker.start_round(holders, teams_in_round)
-            active = round_obj
-            map_name = round_obj.map_name or "?"
-            for team in teams_in_round:
-                side = round_obj.sides[team]
-                key = f"{map_name}|{side}"
-                previous = prev_end.get((round_obj.game_id, team))
-                holder = start.get(team)
-                if team in teams:
+        for team in teams_in_round:
+            side = r.sides[team]
+            key = f"{map_name}|{side}"
+            previous = prev_end.get((r.game_id, team))
+            holder = start.get(team)
+            if team in teams:
+                won = r.winner_id == team
+                if holder is not None:
+                    _bump(teams[team]["op_bought"], key)
+                    if patch:
+                        _bump(teams[team]["patch_op_bought"], f"{map_name}|{patch}|{side}")
+                    op_holders.append((team, map_name, side, holder))
+                    _bump(teams[team]["op_win"], f"{key}|with_op|{'won' if won else 'lost'}")
+                else:
+                    _bump(teams[team]["op_win"], f"{key}|without_op|{'won' if won else 'lost'}")
+                if previous is not None and holder is not None and previous != holder:
+                    _bump(teams[team]["op_handoff_between"], key)
+                if team in loadouts:
+                    tier = _economy_tier(loadouts[team], thresholds)
+                    _bump(teams[team]["econ_rounds"], f"{key}|{tier}")
+                    if won:
+                        _bump(teams[team]["econ_wins"], f"{key}|{tier}")
                     if holder is not None:
-                        _bump(teams[team]["op_bought"], key)
-                        op_holders.append((team, map_name, side, holder, round_obj.game_id))
-                    if previous is not None and holder is not None and previous != holder:
-                        _bump(teams[team]["op_handoff_between"], key)
-            continue
+                        _bump(teams[team]["econ_op_bought"], f"{key}|{tier}")
 
-        if active is not None and event.get("includesFullState") and game_id == active.game_id:
-            live_holders = holders_in_state(state, active.game_id)
-            for team, side in active.sides.items():
-                team_holders = sorted(p for p, tid in live_holders.items() if tid == team)
-                current = tracker.holder.get(team)
-                if not team_holders:
-                    if current is not None:
-                        tracker.drop(team, current)
-                elif current is not None and current not in team_holders:
-                    new_holder = team_holders[0]
-                    if tracker.pick_up(team, new_holder) and team in teams:
-                        map_name = active.map_name or "?"
-                        _bump(teams[team]["op_handoff_round"], f"{map_name}|{side}")
-                        op_handoff_pickups.append((team, map_name, side, new_holder))
+        for ev_rec in round_events.get(rkey, ()):
+            if ev_rec[0] == "full_state":
+                live_holders = ev_rec[1]
+                for team, side in r.sides.items():
+                    team_holders = sorted(p for p, tid in live_holders.items() if tid == team)
+                    current = tracker.holder.get(team)
+                    if not team_holders:
+                        if current is not None:
+                            tracker.drop(team, current)
+                    elif current is not None and current not in team_holders:
+                        new_holder = team_holders[0]
+                        if tracker.pick_up(team, new_holder) and team in teams:
+                            _bump(teams[team]["op_handoff_round"], f"{map_name}|{side}")
+                            op_handoff_pickups.append((team, map_name, side, new_holder))
+            elif ev_rec[0] == "item":
+                _, item_etype, item_team, item_player = ev_rec
+                if item_etype == "player-pickedUp-item":
+                    if tracker.pick_up(item_team, item_player) and item_team in teams:
+                        item_side = r.sides.get(item_team, "?")
+                        _bump(teams[item_team]["op_handoff_round"], f"{map_name}|{item_side}")
+                        op_handoff_pickups.append((item_team, map_name, item_side, item_player))
+                else:
+                    tracker.drop(item_team, item_player)
 
-        if etype == "game-ended-round":
-            number = _round_number((event.get("target") or {}).get("id"))
-            round_obj = round_by_key.get((game_id or "", number or -1))
-            if round_obj is not None and active is not None and active is round_obj:
-                for team in round_obj.sides:
-                    prev_end[(round_obj.game_id, team)] = tracker.holder.get(team)
-                active = None
-            continue
-
-        target_id = (event.get("target") or {}).get("id")
-        if etype in ("player-pickedUp-item", "player-dropped-item") and target_id == OPERATOR_ITEM:
-            if active is not None:
-                actor = event.get("actor") or {}
-                team = (actor.get("state") or {}).get("teamId")
-                player = actor.get("id")
-                if team and player:
-                    if etype == "player-pickedUp-item":
-                        if tracker.pick_up(team, player) and team in teams:
-                            side = active.sides.get(team, "?")
-                            map_name = active.map_name or "?"
-                            _bump(
-                                teams[team]["op_handoff_round"],
-                                f"{map_name}|{side}",
-                            )
-                            op_handoff_pickups.append((team, map_name, side, player))
-                    else:
-                        tracker.drop(team, player)
-            continue
-
-        if etype == PLANT_EVENT and active is not None and active.bounds is not None:
-            actor_state = (event.get("actor") or {}).get("state") or {}
-            pos = (actor_state.get("game") or {}).get("position")
-            art = artifacts.get(active.map_name or "")
-            if pos and art is not None and art.sites:
-                u, v = normalize(float(pos["x"]), float(pos["y"]), active.bounds)
+        if rkey in round_plants and r.bounds is not None:
+            art = artifacts.get(map_name)
+            if art is not None and art.sites:
+                px, py = round_plants[rkey]
+                u, v = normalize(px, py, r.bounds)
                 nearest = min(
                     range(len(art.sites)),
                     key=lambda i: math.hypot(u - art.sites[i].u, v - art.sites[i].v),
                 )
-                plant_site.setdefault((active.game_id, active.number), nearest)
+                plant_site[rkey] = nearest
+                site_label = f"{map_name}|site-{nearest + 1}"
+                for team, side in r.sides.items():
+                    if side == "attacker" and team in teams:
+                        _bump(teams[team]["plant_sites"], site_label)
+                        if r.winner_id == team:
+                            _bump(teams[team]["plant_site_wins"], site_label)
 
-        if active is not None and active.live_start is not None and game_id == active.game_id:
-            now = parse_time(envelope["occurredAt"])
-            if now >= active.live_start and (active.end is None or now <= active.end):
-                elapsed = (now - active.live_start).total_seconds()
+        if r.live_start is not None and r.bounds is not None:
+            for occurred_at, positions in round_snapshots.get(rkey, ()):
+                now = parse_time(occurred_at)
+                if now < r.live_start or (r.end is not None and now > r.end):
+                    continue
+                elapsed = (now - r.live_start).total_seconds()
                 window = time_bucket(elapsed, edges)
-                for team, side in active.sides.items():
+                for team, side in r.sides.items():
                     holder = tracker.holder.get(team)
-                    if holder is None:
+                    if holder is None or holder not in positions:
                         continue
-                    pos = _player_position(state, active.game_id, holder)
-                    if pos is None or active.bounds is None:
-                        continue
-                    u, v = normalize(pos[0], pos[1], active.bounds)
+                    px, py = positions[holder]
+                    u, v = normalize(px, py, r.bounds)
                     samples.append(
                         _Sample(
-                            game_id=active.game_id,
-                            number=active.number,
+                            game_id=r.game_id,
+                            number=r.number,
                             team=team,
-                            map_name=active.map_name or "?",
+                            map_name=map_name,
                             side=side,
                             window=window,
                             u=u,
@@ -308,8 +429,12 @@ def process_series(
                         )
                     )
 
+        if rkey in ended_cleanly:
+            for team in r.sides:
+                prev_end[(r.game_id, team)] = tracker.holder.get(team)
+
     # ---- Operator holders and handoff targets, now that characters are known ----------------
-    for team, map_name, side, player, _game in op_holders:
+    for team, map_name, side, player in op_holders:
         if team in teams:
             agent = characters.get(player, "unknown")
             _bump(teams[team]["op_holder"], f"{map_name}|{side}|{player}|{agent}")
@@ -336,14 +461,19 @@ def process_series(
         distance = math.hypot(s.u - center.u, s.v - center.v)
         mode = classify_hold(distance, thresholds.forward_max_distance)
         _bump(teams[s.team]["hold_mode"], f"{s.map_name}|{s.window}|{mode}")
+        _bump(teams[s.team]["hold_site_mode"], f"{s.map_name}|site-{site_index + 1}|{mode}")
 
     # ---- utility casts ---------------------------------------------------------------------
     rounds_seen: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
     rounds_seen_class: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
-    for cast in analysis.casts:
+    rounds_seen_slug: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
+    rounds_seen_player: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
+    rounds_seen_patch_class: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
+    for cast in casts:
         team = cast.team_id or ""
         if team not in teams or cast.map_name is None or cast.side is None:
             continue
+        patch = game_info.get(cast.game_id, ("", ""))[0]
         _emit_cast(
             cast,
             teams[team],
@@ -354,8 +484,12 @@ def process_series(
             edges,
             rounds_seen,
             rounds_seen_class,
+            rounds_seen_slug,
+            rounds_seen_player,
+            rounds_seen_patch_class,
             team,
             rate,
+            patch,
         )
 
     for (team, key), round_keys in rounds_seen.items():
@@ -364,6 +498,19 @@ def process_series(
     for (team, key), round_keys in rounds_seen_class.items():
         if team in teams:
             _bump(teams[team]["rounds_with_class"], key, len(round_keys))
+    for (team, key), round_keys in rounds_seen_slug.items():
+        if team in teams:
+            _bump(teams[team]["rounds_with_slug"], key, len(round_keys))
+    for (team, key), round_keys in rounds_seen_player.items():
+        if team in teams:
+            _bump(teams[team]["rounds_with_player"], key, len(round_keys))
+    for (team, key), round_keys in rounds_seen_patch_class.items():
+        if team in teams:
+            _bump(teams[team]["patch_class_rounds"], key, len(round_keys))
+
+    for team_data in teams.values():
+        if player_names:
+            team_data["player_names"].update(player_names)
 
     coverage_games = sorted({r.game_id for r in rounds})
     return {
@@ -375,7 +522,7 @@ def process_series(
         "rounds": len(complete),
         "events": event_count,
         "first_at": first_at,
-        "casts_joined": analysis.join.kept,
+        "casts_joined": casts_joined,
         "series_rate": rate,
         "gap_median_ms": gap_median,
         "casts_with_gap": len(gaps),
@@ -394,8 +541,12 @@ def _emit_cast(
     edges: tuple[float, ...],
     rounds_seen: dict[tuple[str, str], set[tuple[str, int]]],
     rounds_seen_class: dict[tuple[str, str], set[tuple[str, int]]],
+    rounds_seen_slug: dict[tuple[str, str], set[tuple[str, int]]],
+    rounds_seen_player: dict[tuple[str, str], set[tuple[str, int]]],
+    rounds_seen_patch_class: dict[tuple[str, str], set[tuple[str, int]]],
     team: str,
     rate: str,
+    patch: str,
 ) -> None:
     """Count one utility cast. `rate` is the sampling rate of the cast's series.
 
@@ -403,19 +554,42 @@ def _emit_cast(
     series spacing (a 1 Hz series has gaps below 1000 ms too), so a per-cast cut mislabels casts.
     """
     agent = characters.get(cast.player_id or "", "unknown")
+    player_id = cast.player_id or "unknown"
+    slug = cast.ability or "unknown"
     window = time_bucket(cast.time_in_round, edges)
     base = f"{cast.map_name}|{cast.side}|{agent}|{cast.ability_class}"
+    slug_base = f"{base}|{slug}"
+    player_base = f"{cast.map_name}|{cast.side}|{player_id}|{agent}|{cast.ability_class}"
     round_key = (cast.game_id, cast.round_number)
     team_data["casts_total"] += 1
     if rate == RATE_1HZ:
         team_data["low_rate_casts"] += 1
     _bump(team_data["casts_by_rate"], f"{cast.map_name}|{cast.side}|{rate}")
-    _bump(team_data["casts"], f"{base}|{window}|{cast.player_id or 'unknown'}")
+    _bump(team_data["casts"], f"{base}|{window}|{player_id}")
+    _bump(team_data["casts_slug"], slug_base)
+    _bump(team_data["casts_player"], player_base)
+
+    sec = max(-45, min(160, round(cast.time_in_round)))
+    hist = team_data["timing_hist"].setdefault(
+        f"{cast.map_name}|{cast.side}|{cast.ability_class}", {}
+    )
+    _bump(hist, str(sec))
+
     cell = cell_index(cast.u, cast.v, bins)
     if cell is not None:
         _bump_cell(team_data["grid"], f"{base}|{window}", cell)
+        _bump_cell(
+            team_data["slug_grid"], f"{cast.map_name}|{cast.side}|{agent}|{slug}|{window}", cell
+        )
+        _bump_cell(team_data["player_grid"], f"{player_base}|{window}", cell)
     rounds_seen[(team, base)].add(round_key)
     rounds_seen_class[(team, f"{cast.map_name}|{cast.side}|{cast.ability_class}")].add(round_key)
+    rounds_seen_slug[(team, slug_base)].add(round_key)
+    rounds_seen_player[(team, player_base)].add(round_key)
+    if patch:
+        rounds_seen_patch_class[
+            (team, f"{cast.map_name}|{patch}|{cast.side}|{cast.ability_class}")
+        ].add(round_key)
 
     reach = thresholds.landing_reach_units.get(cast.ability_class)
     art = artifacts.get(cast.map_name or "")

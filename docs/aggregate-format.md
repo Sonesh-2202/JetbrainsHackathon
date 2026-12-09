@@ -6,8 +6,8 @@ Written by `python -m pipeline.cli build` (or `make data`). The files hold binne
 
 | File | Contents |
 |---|---|
-| `index.json` | Build version, cache key, the thresholds used (including `rate_threshold_ms` and `validation_min_casts`), and one entry per team (name, mode, round and series counts). |
-| `maps.json` | Per map: bounds, the walkable silhouette (cell list on a 128 x 128 grid), bomb sites (`site-N`, with plant counts), and site-relative zone labels for a 24 x 24 grid. |
+| `index.json` | Build version, cache key, the thresholds used (including `rate_threshold_ms`, `validation_min_casts`, and economy thresholds), `semi_placeable` slug list, and one entry per team (name, mode, round and series counts). |
+| `maps.json` | Per map: bounds, the walkable silhouette (cell list on a 128 x 128 grid), bomb sites (`site-N`, with plant counts and optional `callout` from `config/callouts.yaml`), and site-relative zone labels for a 24 x 24 grid. |
 | `maps/{map}.json` | Single-map split of `maps.json` so map views lazy-load only the active map's walkable silhouette. |
 | `maps_meta.json` | All maps without `walkable` cell arrays, used by the briefing view for zone/site metadata. |
 | `landing.json` | Lightweight summary for the landing page (FlyQuest Red Haven hero slice, Haven geometry, Cloud9 Lotus top placeable row). |
@@ -23,6 +23,8 @@ Each grid is a sparse list of `[cell, count]` pairs. The cell index is `row * gr
 Keys in a team file are `|`-separated.
 
 - `grids["side|agent|class|window"]`: cast positions.
+- `slug_grids["side|agent|slug|window"]`: cast positions split by specific ability slug.
+- `player_grids["side|player|agent|class|window"]`: cast positions split by player ID.
 - `landing_estimate["side|agent|class|window"]`: estimated landing points. **Estimates**, not ground truth. See `landing_clipped` below.
 - `hold_grids["side|window"]`: where the Operator holder stood, sampled at events during the live round.
 
@@ -38,7 +40,14 @@ Keys in a team file are `|`-separated.
 - `low_sample`: true when `rounds_available` is below `sample.low_sample_rounds` in `config/thresholds.yaml`.
 - `casts`: total casts in the row. `landing_estimates` and `landing_clipped` count the estimated landings and how many stopped at a wall or the map edge.
 
-`utility_by_class` has the same fields without the agent.
+`utility_by_class` has the same fields without the agent. `utility_by_slug` splits rows further by `slug` and tags `semi_placeable` (configured in `config/abilities.yaml`). `utility_by_player` splits rows by `player` ID (resolved to handles via `teams/{team_id}.json`'s `players` lookup map, populated from `meta/players.csv` with feed fallback).
+
+## Timing, economy, plant sites, and patches
+
+- `maps[map].timing_stats["side|class"]`: `casts`, `p25`, `median`, `p75` (seconds from live start, clamped to `[-45, 160]`), `pre_round` count, and `pre_round_share`.
+- `maps[map].economy[side][tier]`: `eco` (`<= 8000` loadoutValue), `half` (`<= 17000`), and `full` (`> 17000`) at freezetime end, with `rounds`, `wins`, `win_rate`, `op_bought`, and `op_rate`.
+- `maps[map].plant_sites`: attacking round plant counts and win rates per `site-N`.
+- `maps[map].patches[patch]`: per-patch `rounds`, `op_bought`, and `class_rounds`.
 
 ## Operator
 
@@ -47,12 +56,14 @@ Keys in a team file are `|`-separated.
 - `rounds`, `bought`, `buy_rate`, `wilson`, `low_sample`: a round counts as bought when a team member holds an Operator at the freezetime end (live start).
 - `handoffs_in_round`: pick-ups of an Operator by a player other than the last holder in the same round.
 - `handoffs_between_rounds`: the holder at the start of a round differs from the holder at the end of the previous round in the same game.
-- `holders`: `{player, agent, rounds}` for each player who held it. `player` is the feed's player ID, not a name.
+- `holders`: `{player, agent, rounds}` for each player who held it. `player` is the feed's player ID (display handles live in `teams/{team_id}.json` `players`).
 - `handoff_targets`: `{player, agent, count}` for each player who picked up the Operator during an in-round handoff.
+
+`maps[map].operator_impact[side]` compares round outcomes with and without an Operator at freezetime end (`with_op_rounds`, `with_op_wins`, `with_op_win_rate`, `with_op_wilson`, and the corresponding `without_op_*` fields).
 
 ## Hold modes
 
-`maps[map].hold_mode[window]` counts defender hold samples that have a defended site, split into `forward` and `passive`. A sample is forward when its distance to the planted site centre is below `operator.forward_max_distance`. The denominator is the number of **samples** (event snapshots), not rounds. `samples`, `share_forward` and `wilson_forward` are included.
+`maps[map].hold_mode[window]` counts defender hold samples that have a defended site, split into `forward` and `passive`. A sample is forward when its distance to the planted site centre is below `operator.forward_max_distance`. The denominator is the number of **samples** (event snapshots), not rounds. `samples`, `share_forward` and `wilson_forward` are included. `maps[map].hold_by_site["site-N"]` breaks down those same defender hold samples by nearest planted site.
 
 ## Sampling rate
 

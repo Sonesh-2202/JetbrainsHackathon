@@ -48,3 +48,9 @@ landing:
     smoke: 1000
     flash: 1000
     recon: 1500
+
+economy:
+  # Team loadoutValue thresholds at round-ended-freezetime (observed median 9,900; p75 21,450).
+  # <= eco_max_loadout: eco/pistol; <= half_max_loadout: half/force; > half_max_loadout: full buy.
+  eco_max_loadout: 8000
+  half_max_loadout: 17000

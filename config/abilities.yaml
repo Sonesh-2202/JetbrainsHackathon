@@ -59,3 +59,8 @@ not_placeable_checked:
   - barrier-mesh
   - barrier-orb
   - nanoswarm  # borderline, see above
+
+# Semi-placeable abilities: borderline setup utility exposed behind an optional UI toggle.
+semi_placeable:
+  - nanoswarm
+  - poison-cloud

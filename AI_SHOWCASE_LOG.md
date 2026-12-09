@@ -268,3 +268,21 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - Verified: 91 Python tests pass, `ruff check` & `ruff format --check` clean, `verify_rates.py` 6/6 PASS, `pipeline.cli validate --sample 10` 21/21 games match, 12/12 web tests pass, `npm run contrast` AA pass, `npm run build` succeeds, `scripts/check_no_data.py --history` clean.
 
 **Human changes:** none yet (pending review of the overhaul plan before starting Phase A).
+
+---
+
+## 2026-12-09 — Phase A: Pipeline & data enrichment (`overhaul-a1`)
+
+**Prompt:** Work on Phase A.
+
+**Result:**
+- Unified Pass 2 streaming in `pipeline/aggregate.py` (`CODE_VERSION = "overhaul-a1"`) to stream each feed twice instead of three times (`plan_replay` + single pass for rounds, feed casts, player handles, Operator state, `loadoutValue`, plant sites, and hold snapshots), building 182 series across 12 teams in 59.3 s.
+- Added `load_val_players` (`pipeline/index.py`) and `players` handle lookup on team exports; added `utility_by_slug` / `slug_grids` + `semi_placeable` (`config/abilities.yaml`: `nanoswarm`, `poison-cloud`); added `utility_by_player` / `player_grids`; added additive 1-second `timing_hist` -> `timing_stats` (`p25`, `median`, `p75`, `pre_round`); added `economy` tiers (`eco <= 8000`, `half <= 17000`, `full > 17000`), `operator_impact` (with vs without Op win rates), `plant_sites`, `hold_by_site`, `patches` breakdown, and optional `config/callouts.yaml`.
+- Expanded `DEMO_TEAMS` in `pipeline/cli.py` to 12 teams (`79,3429,96,1079,81,97,337,1611,281,52324,55261,55796`).
+- Updated `scripts/verify_rates.py`, `docs/aggregate-format.md`, and `tests/test_phase_a.py`.
+- Verified: 94 Python tests pass, ruff check & format clean, 12/12 teams `identity: PASS` & `verify_rates.py` PASS, `verify_aggregates.py` 8/8, `verify_insights.py` 8/8, `validate_sampling.py` 74 pairs, `web` 12/12 tests + `vite build` pass, `check_no_data.py --history` clean.
+
+**Mistakes caught during verification:**
+- `scripts/verify_rates.py` initially flagged `operator.impact.without_op_rounds` mismatches on 8 teams where a team bought 0 Operators in its `1hz` subset (so `operator[side]` wasn't emitted for that subset). Moved win-impact to map-level `operator_impact[side]` keyed by `rounds`, after which all 12 teams passed `verify_rates.py`.
+
+**Human changes:** none yet.

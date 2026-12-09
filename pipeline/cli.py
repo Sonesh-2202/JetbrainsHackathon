@@ -240,7 +240,8 @@ def cmd_heatmap(team_id: str, map_name: str, side: str | None, bins: int, out_na
 
 
 DEMO_TEAMS = (
-    "79,3429,96,1079,81,52324"  # Cloud9, Cloud9 GC (self) and four opponents, see data-notes
+    # Cloud9 & Cloud9 GC (self) + VCT Americas & Game Changers opponents
+    "79,3429,96,1079,81,97,337,1611,281,52324,55261,55796"
 )
 
 

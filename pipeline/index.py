@@ -64,3 +64,20 @@ def games_for_team(games: list[GameRow], team_id: str, *, valid_only: bool = Tru
 
 def series_ids(games: list[GameRow]) -> list[str]:
     return sorted({g.series_id for g in games}, key=int)
+
+
+def load_val_players(data_dir: Path) -> dict[str, str]:
+    """Map VALORANT player IDs to display handles from `meta/players.csv`."""
+    path = data_dir / "meta" / "players.csv"
+    if not path.exists():
+        return {}
+    players: dict[str, str] = {}
+    with path.open(encoding="utf-8", newline="") as f:
+        for raw in csv.DictReader(f):
+            if raw.get("title") != "val":
+                continue
+            pid = (raw.get("player_id") or "").strip()
+            name = (raw.get("name") or "").strip()
+            if pid and name:
+                players[pid] = name
+    return players

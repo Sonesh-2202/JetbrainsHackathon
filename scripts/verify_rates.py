@@ -26,6 +26,8 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 AGG_DIR = PROJECT_ROOT / "scratch" / "aggregates"
 UTILITY_FIELDS = ("rounds_with", "casts", "landing_estimates", "landing_clipped")
+SLUG_FIELDS = ("rounds_with", "casts")
+PLAYER_FIELDS = ("rounds_with", "casts")
 CLASS_FIELDS = ("rounds_with",)
 OPERATOR_FIELDS = ("bought", "handoffs_in_round", "handoffs_between_rounds")
 
@@ -52,19 +54,60 @@ def flatten_counts(maps: dict[str, Any]) -> dict[str, int]:
             key = f"{base}|utility_by_class|{row['side']}|{row['class']}"
             for field in CLASS_FIELDS:
                 out[f"{key}|{field}"] = row[field]
-        for name in ("grids", "landing_estimate", "hold_grids"):
+        for row in block.get("utility_by_slug", []):
+            key = (
+                f"{base}|utility_by_slug|{row['side']}|{row['agent']}|{row['class']}|{row['slug']}"
+            )
+            for field in SLUG_FIELDS:
+                out[f"{key}|{field}"] = row[field]
+        for row in block.get("utility_by_player", []):
+            key = (
+                f"{base}|utility_by_player|{row['side']}|{row['player']}|"
+                f"{row['agent']}|{row['class']}"
+            )
+            for field in PLAYER_FIELDS:
+                out[f"{key}|{field}"] = row[field]
+        for name in ("grids", "slug_grids", "player_grids", "landing_estimate", "hold_grids"):
             for rest, pairs in block.get(name, {}).items():
                 for cell, n in pairs:
                     out[f"{base}|{name}|{rest}|cell{cell}"] = n
+        for key, stats in block.get("timing_stats", {}).items():
+            out[f"{base}|timing|{key}|casts"] = stats["casts"]
+            out[f"{base}|timing|{key}|pre_round"] = stats["pre_round"]
+        for side, tiers in block.get("economy", {}).items():
+            for tier, counts in tiers.items():
+                for field in ("rounds", "wins", "op_bought"):
+                    out[f"{base}|economy|{side}|{tier}|{field}"] = counts[field]
+        for row in block.get("plant_sites", []):
+            out[f"{base}|plant_sites|{row['site']}|plants"] = row["plants"]
+            out[f"{base}|plant_sites|{row['site']}|wins"] = row["wins"]
+        for patch, p_block in block.get("patches", {}).items():
+            for side, n in p_block.get("rounds", {}).items():
+                out[f"{base}|patches|{patch}|rounds|{side}"] = n
+            for side, n in p_block.get("op_bought", {}).items():
+                out[f"{base}|patches|{patch}|op_bought|{side}"] = n
+            for key, n in p_block.get("class_rounds", {}).items():
+                out[f"{base}|patches|{patch}|class_rounds|{key}"] = n
         for side, op in block.get("operator", {}).items():
             for field in OPERATOR_FIELDS:
                 out[f"{base}|operator|{side}|{field}"] = op[field]
             for holder in op.get("holders", []):
                 key = f"{base}|operator|{side}|holder|{holder['player']}|{holder['agent']}"
                 out[key] = holder["rounds"]
+        for side, impact in block.get("operator_impact", {}).items():
+            for field in (
+                "with_op_rounds",
+                "with_op_wins",
+                "without_op_rounds",
+                "without_op_wins",
+            ):
+                out[f"{base}|operator_impact|{side}|{field}"] = impact[field]
         for window, counts in block.get("hold_mode", {}).items():
             for mode in ("forward", "passive"):
                 out[f"{base}|hold_mode|{window}|{mode}"] = counts[mode]
+        for site_id, counts in block.get("hold_by_site", {}).items():
+            for mode in ("forward", "passive"):
+                out[f"{base}|hold_by_site|{site_id}|{mode}"] = counts[mode]
         rate_counts = block.get("rate_counts", {})
         for rate, n in rate_counts.get("casts", {}).items():
             out[f"{base}|rate_counts|casts|{rate}"] = n

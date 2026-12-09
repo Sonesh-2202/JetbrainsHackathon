@@ -201,16 +201,26 @@ def serialize_artifact(
     thresholds: Thresholds,
     *,
     include_walkable: bool = True,
+    callouts: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Serialize one map's geometry and site-relative zone labels for JSON export."""
+    sites_payload: list[dict[str, Any]] = []
+    for i, c in enumerate(artifact.sites):
+        site_key = f"site-{i + 1}"
+        entry: dict[str, Any] = {
+            "number": i + 1,
+            "u": round(c.u, 4),
+            "v": round(c.v, 4),
+            "plants": c.count,
+        }
+        if callouts and site_key in callouts:
+            entry["callout"] = callouts[site_key]
+        sites_payload.append(entry)
     payload: dict[str, Any] = {
         "bounds": list(artifact.bounds),
         "bins": artifact.bins,
         "walkable_share": round(artifact.walkable_share, 4),
-        "sites": [
-            {"number": i + 1, "u": round(c.u, 4), "v": round(c.v, 4), "plants": c.count}
-            for i, c in enumerate(artifact.sites)
-        ],
+        "sites": sites_payload,
         "snapshots": artifact.snapshots,
         "plants": artifact.plants,
         "zones": {
@@ -232,14 +242,25 @@ def save_artifacts(
     path: Path,
     artifacts: dict[str, MapArtifacts],
     thresholds: Thresholds,
+    callouts: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """Write combined `maps.json`, per-map `maps/<map>.json`, and lightweight `maps_meta.json`."""
     full_payload = {
-        name: serialize_artifact(a, thresholds, include_walkable=True)
+        name: serialize_artifact(
+            a,
+            thresholds,
+            include_walkable=True,
+            callouts=(callouts or {}).get(name.lower()),
+        )
         for name, a in artifacts.items()
     }
     meta_payload = {
-        name: serialize_artifact(a, thresholds, include_walkable=False)
+        name: serialize_artifact(
+            a,
+            thresholds,
+            include_walkable=False,
+            callouts=(callouts or {}).get(name.lower()),
+        )
         for name, a in artifacts.items()
     }
     path.parent.mkdir(parents=True, exist_ok=True)
