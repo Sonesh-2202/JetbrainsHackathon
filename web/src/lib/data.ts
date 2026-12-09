@@ -32,6 +32,82 @@ export interface UtilityClassRow {
   low_sample: boolean;
 }
 
+export interface UtilitySlugRow {
+  side: Side;
+  agent: string;
+  class: string;
+  slug: string;
+  semi_placeable: boolean;
+  rounds_with: number;
+  rounds_available: number;
+  share: number;
+  wilson: Wilson;
+  low_sample: boolean;
+  casts: number;
+}
+
+export interface UtilityPlayerRow {
+  side: Side;
+  player: string;
+  agent: string;
+  class: string;
+  rounds_with: number;
+  rounds_available: number;
+  share: number;
+  wilson: Wilson;
+  low_sample: boolean;
+  casts: number;
+}
+
+export interface TimingStats {
+  casts: number;
+  p25: number | null;
+  median: number | null;
+  p75: number | null;
+  pre_round: number;
+  pre_round_share: number | null;
+}
+
+export interface EconomyTierStats {
+  rounds: number;
+  wins: number;
+  win_rate: number | null;
+  op_bought: number;
+  op_rate: number | null;
+}
+
+export interface PlantSiteRow {
+  site: string;
+  plants: number;
+  share: number | null;
+  wins: number;
+  win_rate: number | null;
+}
+
+export interface PatchSummary {
+  rounds: Partial<Record<Side, number>>;
+  op_bought: Partial<Record<Side, number>>;
+  class_rounds: Record<string, number>;
+}
+
+export interface OperatorImpact {
+  with_op_rounds: number;
+  with_op_wins: number;
+  with_op_win_rate: number | null;
+  with_op_wilson: Wilson;
+  without_op_rounds: number;
+  without_op_wins: number;
+  without_op_win_rate: number | null;
+  without_op_wilson: Wilson;
+}
+
+export interface HoldSiteMode {
+  forward: number;
+  passive: number;
+  samples: number;
+  share_forward: number | null;
+}
+
 export interface OperatorHolder {
   player: string;
   agent: string;
@@ -70,11 +146,21 @@ export interface MapBody {
   rounds: Record<Side, number>;
   utility: UtilityRow[];
   utility_by_class: UtilityClassRow[];
+  utility_by_slug?: UtilitySlugRow[];
+  utility_by_player?: UtilityPlayerRow[];
   grids: Record<string, CellEntry[]>;
+  slug_grids?: Record<string, CellEntry[]>;
+  player_grids?: Record<string, CellEntry[]>;
   landing_estimate: Record<string, CellEntry[]>;
+  timing_stats?: Record<string, TimingStats>;
+  economy?: Partial<Record<Side, Record<string, EconomyTierStats>>>;
+  plant_sites?: PlantSiteRow[];
+  patches?: Record<string, PatchSummary>;
   operator: Partial<Record<Side, OperatorSide>>;
+  operator_impact?: Partial<Record<Side, OperatorImpact>>;
   hold_grids: Record<string, CellEntry[]>;
   hold_mode: Record<string, HoldMode>;
+  hold_by_site?: Record<string, HoldSiteMode>;
   casts: number;
   rate_counts: {
     casts: RateCounts;
@@ -87,6 +173,7 @@ export interface TeamFile {
   team_id: string;
   name: string;
   mode: "self" | "opponent";
+  players?: Record<string, string>;
   coverage: {
     series: number;
     games: number;
@@ -113,6 +200,7 @@ export interface Site {
   u: number;
   v: number;
   plants: number;
+  callout?: string;
 }
 
 export interface MapGeo {
@@ -152,6 +240,7 @@ export interface LandingFile {
 export interface IndexFile {
   code_version: string;
   cache_key: string;
+  semi_placeable?: string[];
   thresholds: {
     low_sample_rounds: number;
     wilson_z: number;

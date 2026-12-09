@@ -47,6 +47,11 @@ function Preview({ team }: { team: string }) {
 function Row({ t, hovered, onHover }: { t: IndexTeam; hovered: boolean; onHover: (id: string | null) => void }) {
   const first = t.maps[0];
   const href = first ? `#/app/${t.team_id}/${first}/utility` : "#/app";
+  const briefingHref = `#/app/${t.team_id}/briefing`;
+  const printHref = `#/print/${t.team_id}`;
+  const isGc = ["3429", "52324", "55261", "55796"].includes(t.team_id);
+  const vsBase = t.mode === "self" ? (t.team_id === "3429" ? "52324" : "96") : (isGc ? "3429" : "79");
+  const vsHref = first ? `#/app/${t.mode === "self" ? t.team_id : vsBase}/vs/${t.mode === "self" ? vsBase : t.team_id}/${first}` : "#/app";
   return (
     <tr
       onMouseEnter={() => onHover(t.team_id)}
@@ -75,9 +80,20 @@ function Row({ t, hovered, onHover }: { t: IndexTeam; hovered: boolean; onHover:
         </div>
       </td>
       <td>
-        <a href={href} className={`mono ${styles.openLink}`}>
-          Open
-        </a>
+        <div className={styles.rowActions}>
+          <a href={href} className={`mono ${styles.openLink}`}>
+            Map
+          </a>
+          <a href={briefingHref} className={`mono ${styles.actionLink}`}>
+            Briefing
+          </a>
+          <a href={vsHref} className={`mono ${styles.actionLink}`}>
+            Vs
+          </a>
+          <a href={printHref} className={`mono ${styles.actionLink}`}>
+            Dossier
+          </a>
+        </div>
       </td>
     </tr>
   );

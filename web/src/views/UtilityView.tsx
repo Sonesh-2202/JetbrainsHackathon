@@ -1,31 +1,36 @@
 import { useEffect, useState } from "react";
 import { EvidenceMeter } from "../components/EvidenceMeter";
-import { Heatmap, type Scale } from "../components/Heatmap";
+import { classToGlyph, Glyph } from "../components/Glyphs";
+import { CAST_GRID, Heatmap, type Scale } from "../components/Heatmap";
 import { HitMarker } from "../components/HitMarker";
 import { ScaleLegend } from "../components/ScaleLegend";
 import { SideToggle, ToggleChip, WindowScrubber } from "../components/Chips";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
-import type { MapBody, Side, TeamFile } from "../lib/data";
+import type { IndexFile, MapBody, MapGeo, Side, TeamFile } from "../lib/data";
 import { fmtInt, pct } from "../lib/format";
 import { loadIndex, loadMapGeo, loadTeam } from "../lib/loader";
+import { prefColourBlind, prefExcl1Hz, resolveBoolPref, setPrefColourBlind, setPrefExcl1Hz } from "../lib/prefs";
 import {
   agentsFor,
   binSizeMetres,
   bodyFor,
-  cellCounts,
   classesFor,
+  filteredCellCounts,
+  filteredOneHzCellShare,
+  filteredRowView,
+  formatSeconds,
   mapsByRounds,
-  oneHzCellShare,
-  rowView,
+  playerLabel,
+  playersFor,
   SIDE_LABEL,
+  siteNameForKey,
+  slugsFor,
   WINDOWS,
   type WindowFilter,
   windowTotals,
 } from "../lib/selectors";
 import { useAsync } from "../lib/useAsync";
 import { navigate, parseHash, setQuery, useRoute } from "../router";
-import { CAST_GRID } from "../components/Heatmap";
-import type { IndexFile, MapGeo } from "../lib/data";
 import styles from "./Views.module.css";
 
 interface UtilityViewProps {
@@ -37,6 +42,7 @@ interface UtilityViewProps {
 
 const CLASS_LABEL: Record<string, string> = {
   placeable: "Placeable",
+  "semi-placeable": "Semi-placeable",
   recon: "Recon",
   smoke: "Smoke",
   flash: "Flash",
@@ -64,6 +70,9 @@ function InsightRow({
     <li className={styles.insight}>
       <div>
         <p className="mono">
+          <span className={styles.inlineGlyph} aria-hidden="true">
+            <Glyph name={classToGlyph(cls)} size={13} />
+          </span>{" "}
           {agent.toUpperCase()} · {CLASS_LABEL[cls] ?? cls}
         </p>
         <p className={`mono ${styles.insightNumber}`}>
@@ -92,16 +101,18 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
   const side: Side = q.get("side") === "attacker" ? "attacker" : "defender";
   const agentParam = q.get("agent") ?? "all";
   const clsParam = q.get("class") ?? "placeable";
+  const slugParam = q.get("ability") ?? "all";
+  const playerParam = q.get("player") ?? "all";
   const windowParam = q.get("window");
   const windowFilter: WindowFilter = (WINDOWS as readonly string[]).includes(windowParam ?? "")
     ? (windowParam as WindowFilter)
     : "all";
-  const excluded = q.get("excl1hz") === "1";
+  const excluded = resolveBoolPref(q.get("excl1hz"), prefExcl1Hz());
   const scale: Scale = q.get("scale") === "linear" ? "linear" : "sqrt";
   const smooth = q.get("smooth") === "1";
   const hatchOn = q.get("hatch") === "1";
   const estimate = q.get("view") === "estimate";
-  const colourBlind = q.get("cb") === "1";
+  const colourBlind = resolveBoolPref(q.get("cb"), prefColourBlind());
   const playing = q.get("play") === "1";
 
   const team = useAsync<TeamFile>(() => loadTeam(teamId), `team:${teamId}`);
@@ -164,6 +175,18 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
   const body = bodyFor(t, map, mode) as MapBody | null;
   const lowSampleBelow = index.status === "ready" ? index.data.thresholds.low_sample_rounds : 8;
   const reach = index.status === "ready" ? index.data.thresholds.landing_reach_units : {};
+  const semiSlugs = index.status === "ready" ? (index.data.semi_placeable ?? ["nanoswarm", "poison-cloud"]) : ["nanoswarm", "poison-cloud"];
+
+  const toggleExcl = () => {
+    const next = !excluded;
+    setPrefExcl1Hz(next);
+    setQuery({ excl1hz: next ? "1" : "0" });
+  };
+  const toggleCb = () => {
+    const next = !colourBlind;
+    setPrefColourBlind(next);
+    setQuery({ cb: next ? "1" : "0" });
+  };
 
   const mapStrip = (
     <div className={styles.controls} role="group" aria-label="Map">
@@ -177,8 +200,8 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
 
   const toggles = (
     <div className={styles.controls}>
-      <SideToggle side={side} onChange={(s) => setQuery({ side: s })} />
-      <ToggleChip pressed={excluded} onPress={() => setQuery({ excl1hz: excluded ? null : "1" })}>
+      <SideToggle side={side} onChange={(s) => setQuery({ side: s, ability: null, player: null })} />
+      <ToggleChip pressed={excluded} onPress={toggleExcl}>
         Exclude 1 Hz data
       </ToggleChip>
       <ToggleChip pressed={estimate} onPress={() => setQuery({ view: estimate ? null : "estimate" })}>
@@ -190,7 +213,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
       <ToggleChip pressed={smooth} onPress={() => setQuery({ smooth: smooth ? null : "1" })}>
         Smoothed display
       </ToggleChip>
-      <ToggleChip pressed={colourBlind} onPress={() => setQuery({ cb: colourBlind ? null : "1" })}>
+      <ToggleChip pressed={colourBlind} onPress={toggleCb}>
         Colour-blind ramp
       </ToggleChip>
       <ToggleChip pressed={hatchOn} onPress={() => setQuery({ hatch: hatchOn ? null : "1" })} disabled={excluded || estimate}>
@@ -221,16 +244,26 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
   }
 
   const agents = agentsFor(body, side);
-  const classes = classesFor(body, side);
+  const baseClasses = classesFor(body, side);
+  const hasSemi = slugsFor(body, side, null, "semi-placeable", semiSlugs).length > 0;
+  const classes = hasSemi ? [...baseClasses, "semi-placeable"] : baseClasses;
   const agent = agentParam !== "all" && agents.includes(agentParam) ? agentParam : null;
   const cls = classes.includes(clsParam) ? clsParam : (classes[0] ?? "placeable");
-  const row = rowView(t, map, mode, side, agent, cls, lowSampleBelow);
-  const counts = cellCounts(body, estimate ? "landing" : "cast", side, agent, cls, windowFilter);
-  const hatch = hatchOn && !excluded && !estimate ? oneHzCellShare(t, map, side, agent, cls, windowFilter) : null;
-  const totals = windowTotals(body, side, agent, cls);
+  const slugs = slugsFor(body, side, agent, cls, semiSlugs);
+  const slug = slugParam !== "all" && slugs.includes(slugParam) ? slugParam : null;
+  const players = playersFor(body, side, agent, cls);
+  const player = playerParam !== "all" && players.includes(playerParam) ? playerParam : null;
+
+  const filterOpts = { agent, cls, slug, player, window: windowFilter, semiSlugs };
+  const row = filteredRowView(t, map, mode, side, agent, cls, slug, player, lowSampleBelow, semiSlugs);
+  const counts = filteredCellCounts(body, estimate ? "landing" : "cast", side, filterOpts);
+  const hatch = hatchOn && !excluded && !estimate ? filteredOneHzCellShare(t, map, side, filterOpts) : null;
+  const totals = windowTotals(body, side, agent, cls === "semi-placeable" ? null : cls);
   const bin = binSizeMetres(geo, CAST_GRID);
   const agentLabel = agent ? agent.toUpperCase() : "ALL AGENTS";
-  const selectionLabel = `${agentLabel} · ${CLASS_LABEL[cls] ?? cls}`;
+  const playerTag = player ? ` · ${playerLabel(t, player)}` : "";
+  const slugTag = slug ? ` · ${slug}` : "";
+  const selectionLabel = `${agentLabel}${playerTag} · ${CLASS_LABEL[cls] ?? cls}${slugTag}`;
   const winLabel = windowFilter === "all" ? "all windows" : windowFilter;
   const summary =
     `${t.name}, ${map}, ${SIDE_LABEL[side]}, ${selectionLabel}, ${winLabel}: ` +
@@ -238,10 +271,13 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
     `Hottest cell ${counts.max}.`;
 
   const insightRows = body.utility
-    .filter((r) => r.side === side && r.class === cls)
+    .filter((r) => r.side === side && (cls === "semi-placeable" ? r.class === "placeable" || r.class === "smoke" : r.class === cls))
     .sort((a, b) => b.rounds_with - a.rounds_with)
     .slice(0, 10);
   const reachUnits = reach[cls];
+  const timing = body.timing_stats?.[`${side}|${cls}`];
+  const patchList = Object.entries(body.patches ?? {}).sort((a, b) => b[0].localeCompare(a[0]));
+  const plantSites = side === "attacker" ? (body.plant_sites ?? []) : [];
 
   return (
     <div className={`${styles.page} ${mirror ? styles.sky : ""}`}>
@@ -281,6 +317,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
               hatch={hatch}
               palette={colourBlind ? "cividis" : mirror ? "glacier" : "ember"}
               summary={summary}
+              interactive
             />
           </div>
 
@@ -305,8 +342,24 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
               {reachUnits ? `${fmtInt(reachUnits)} units (assumed)` : "none, placeables are placed where cast"}.
             </p>
           ) : null}
+          {plantSites.length > 0 ? (
+            <p className={`mono ${styles.caption}`}>
+              Attack plants:{" "}
+              {plantSites
+                .map((p) => `${siteNameForKey(geo, p.site)} ${p.plants} (${pct(p.share)} · win ${pct(p.win_rate)})`)
+                .join(" · ")}
+            </p>
+          ) : null}
+          {patchList.length > 0 ? (
+            <p className={`mono ${styles.caption}`}>
+              Patches on {map}:{" "}
+              {patchList
+                .map(([p, d]) => `${p} (${(d.rounds.attacker ?? 0) + (d.rounds.defender ?? 0)} rds)`)
+                .join(" · ")}
+            </p>
+          ) : null}
           <p className={`mono ${styles.caption}`}>
-            SITE 1 to {geo.sites.length} are numbered by plant count. Orientation: data axes, not checked against the
+            Sites are numbered by plant count unless mapped in callouts. Orientation: data axes, not checked against the
             in-game minimap.
           </p>
         </section>
@@ -317,9 +370,13 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
             count={row.count}
             of={row.of}
             unit={
-              agent
-                ? `rounds with at least one ${cls} cast by ${agent}`
-                : `rounds with at least one ${cls} cast by any agent`
+              slug
+                ? `rounds with at least one ${slug} cast`
+                : player
+                  ? `rounds with ${cls} cast by ${playerLabel(t, player)}`
+                  : agent
+                    ? `rounds with at least one ${cls} cast by ${agent}`
+                    : `rounds with at least one ${cls} cast by any agent`
             }
             share={row.share}
             wilson={row.wilson}
@@ -329,12 +386,19 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
             estimate={estimate}
             notes={[
               `${fmtInt(row.casts)} casts in this selection, ${windowFilter === "all" ? "all windows" : windowFilter}.`,
+              ...(timing
+                ? [
+                    `Cast timing (${CLASS_LABEL[cls] ?? cls}): median ${formatSeconds(timing.median)} (IQR ${formatSeconds(timing.p25)} to ${formatSeconds(timing.p75)}), ${pct(timing.pre_round_share)} pre-round.`,
+                  ]
+                : []),
               `Denominator ${row.of}: complete ${SIDE_LABEL[side].toLowerCase()} rounds on ${map}${excluded ? ", 5 Hz and unknown only" : ""}.`,
             ]}
           />
 
           <p className={`mono ${styles.caption}`}>
             <a href={`#/app/${teamId}/briefing`}>Ranked insights and counter-play for this team</a>
+            {" · "}
+            <a href={`#/app/${mirror ? teamId : "79"}/vs/${teamId}/${map}`}>Compare vs Cloud9</a>
           </p>
           <section aria-labelledby="time-heading" className={styles.intelBlock}>
             <h2 id="time-heading" className="label">
@@ -351,25 +415,63 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
 
           <section aria-labelledby="rows-heading" className={styles.intelBlock}>
             <h2 id="rows-heading" className="label">
-              Agents with {CLASS_LABEL[cls] ?? cls} on {SIDE_LABEL[side].toLowerCase()}
+              Filters · {CLASS_LABEL[cls] ?? cls} on {SIDE_LABEL[side].toLowerCase()}
             </h2>
             <div className={styles.chips}>
-              <ToggleChip pressed={agent === null} onPress={() => setQuery({ agent: null })}>
+              <ToggleChip pressed={agent === null} onPress={() => setQuery({ agent: null, ability: null, player: null })}>
                 All agents
               </ToggleChip>
               {agents.map((a) => (
-                <ToggleChip key={a} pressed={agent === a} onPress={() => setQuery({ agent: a })}>
+                <ToggleChip key={a} pressed={agent === a} onPress={() => setQuery({ agent: a, ability: null, player: null })}>
                   {a}
                 </ToggleChip>
               ))}
             </div>
             <div className={styles.chips}>
               {classes.map((c) => (
-                <ToggleChip key={c} pressed={cls === c} onPress={() => setQuery({ class: c })}>
+                <ToggleChip
+                  key={c}
+                  pressed={cls === c}
+                  icon={<Glyph name={classToGlyph(c)} size={13} />}
+                  onPress={() => setQuery({ class: c, ability: null })}
+                >
                   {CLASS_LABEL[c] ?? c}
                 </ToggleChip>
               ))}
             </div>
+            {slugs.length > 0 ? (
+              <div className={styles.chips} role="group" aria-label="Specific ability">
+                <ToggleChip pressed={slug === null} onPress={() => setQuery({ ability: null })}>
+                  All abilities
+                </ToggleChip>
+                {slugs.map((s) => (
+                  <ToggleChip
+                    key={s}
+                    pressed={slug === s}
+                    icon={<Glyph name={classToGlyph(cls, s)} size={12} />}
+                    onPress={() => setQuery({ ability: slug === s ? null : s, player: null })}
+                  >
+                    {s}
+                  </ToggleChip>
+                ))}
+              </div>
+            ) : null}
+            {players.length > 0 ? (
+              <div className={styles.chips} role="group" aria-label="Player">
+                <ToggleChip pressed={player === null} onPress={() => setQuery({ player: null })}>
+                  All players
+                </ToggleChip>
+                {players.map((pid) => (
+                  <ToggleChip
+                    key={pid}
+                    pressed={player === pid}
+                    onPress={() => setQuery({ player: player === pid ? null : pid, ability: null })}
+                  >
+                    {playerLabel(t, pid)}
+                  </ToggleChip>
+                ))}
+              </div>
+            ) : null}
             <ol className={styles.insights}>
               {insightRows.length === 0 ? (
                 <li className="mono">No {cls} casts for this side on {map}.</li>
@@ -382,7 +484,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
                     count={r.rounds_with}
                     of={r.rounds_available}
                     share={r.share}
-                    onShow={() => setQuery({ agent: r.agent, class: r.class })}
+                    onShow={() => setQuery({ agent: r.agent, class: r.class, ability: null, player: null })}
                   />
                 ))
               )}

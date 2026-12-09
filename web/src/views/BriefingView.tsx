@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ToggleChip } from "../components/Chips";
+import { classToGlyph, Glyph } from "../components/Glyphs";
 import { ErrorState, EmptyState, Skeleton } from "../components/States";
 import { Panel } from "../components/Panel";
 import type { IndexFile, MapsFile, TeamFile } from "../lib/data";
@@ -16,15 +17,44 @@ const KIND_LABEL: Record<Insight["kind"], string> = {
   timing: "Timing",
   concentration: "Concentration",
   operator: "Operator",
+  op_impact: "Op impact",
   hold: "Hold",
   handoff: "Handoff",
+  site_skew: "Plant sites",
   avoided: "Avoided cells",
 };
+
+const CATEGORIES = [
+  { key: "all", label: "All kinds" },
+  { key: "utility", label: "Utility & timing" },
+  { key: "operator", label: "Operator" },
+  { key: "sites", label: "Sites & gaps" },
+] as const;
+
+type CategoryFilter = (typeof CATEGORIES)[number]["key"];
+
+function matchesCategory(kind: Insight["kind"], cat: CategoryFilter): boolean {
+  if (cat === "all") return true;
+  if (cat === "utility") return kind === "utility" || kind === "timing" || kind === "concentration";
+  if (cat === "operator") return kind === "operator" || kind === "op_impact" || kind === "hold" || kind === "handoff";
+  return kind === "site_skew" || kind === "avoided";
+}
+
+function glyphForInsight(item: Insight) {
+  if (item.kind === "operator" || item.kind === "op_impact" || item.kind === "hold" || item.kind === "handoff") {
+    return "operator" as const;
+  }
+  if (item.kind === "utility") {
+    return classToGlyph(item.id.split("|")[5] ?? "placeable");
+  }
+  if (item.kind === "timing" || item.kind === "concentration") return "trap" as const;
+  return "recon" as const;
+}
 
 function target(teamId: string, item: Insight): string {
   const base = `#/app/${teamId}/${item.map}`;
   const side = `side=${item.side}`;
-  if (item.kind === "operator" || item.kind === "hold" || item.kind === "handoff") {
+  if (item.kind === "operator" || item.kind === "op_impact" || item.kind === "hold" || item.kind === "handoff") {
     const extra = item.kind === "hold" ? `&window=${encodeURIComponent(item.id.split("|")[4] ?? "0-20s")}` : "";
     return `${base}/operator?${side}${extra}`;
   }
@@ -49,6 +79,9 @@ function InsightCard({ teamId, item }: { teamId: string; item: Insight }) {
   return (
     <li className={styles.card}>
       <p className={`mono ${styles.kind}`}>
+        <span className={styles.kindGlyph} aria-hidden="true">
+          <Glyph name={glyphForInsight(item)} size={13} />
+        </span>
         {KIND_LABEL[item.kind]} · {item.side === "attacker" ? "attack" : "defense"} · {item.map}
         {item.lowSample ? " · LOW SAMPLE" : ""}
       </p>
@@ -66,6 +99,9 @@ function CounterCard({ teamId, item }: { teamId: string; item: Insight }) {
   return (
     <li className={styles.card}>
       <p className={`mono ${styles.kind}`}>
+        <span className={styles.kindGlyph} aria-hidden="true">
+          <Glyph name={glyphForInsight(item)} size={13} />
+        </span>
         Option to test · {KIND_LABEL[item.kind]} · {item.map}
         {item.lowSample ? " · LOW SAMPLE" : ""}
       </p>
@@ -80,13 +116,29 @@ function CounterCard({ teamId, item }: { teamId: string; item: Insight }) {
   );
 }
 
+function toMarkdown(teamName: string, plain: Insight[], counter: Insight[]): string {
+  const lines = [`# ${teamName} — Skyline Scout Briefing`, "", "## Key Tendencies"];
+  for (const item of plain) {
+    lines.push(`- **${item.map} (${item.side})**: ${item.headline} (${item.count}/${item.of}, ${pct(item.share)}, 95% CI ${pctRange(item.wilson)})`);
+  }
+  lines.push("", "## Counter-Play Options");
+  for (const item of counter) {
+    lines.push(`- **${item.map} (${item.side})**: ${item.headline}`);
+    if (item.option) lines.push(`  - *Option:* ${item.option}`);
+    lines.push(`  - *Caveat:* ${item.caveat}`);
+  }
+  return lines.join("\n");
+}
+
 export default function BriefingView({ teamId }: { teamId: string }) {
   const team = useAsync<TeamFile>(() => loadTeam(teamId), `team:${teamId}`);
   const maps = useAsync<MapsFile>(loadMapsMeta, "maps_meta");
   const index = useAsync<IndexFile>(loadIndex, "index");
   const [mapFilter, setMapFilter] = useState<string>("all");
+  const [catFilter, setCatFilter] = useState<CategoryFilter>("all");
   const [showAllPlain, setShowAllPlain] = useState(false);
   const [showAllCounter, setShowAllCounter] = useState(false);
+  const [copied, setCopied] = useState(false);
   const isSelf = SELF_TEAMS.includes(teamId);
   const items = useMemo<Insight[]>(() => {
     if (team.status !== "ready" || maps.status !== "ready") return [];
@@ -104,7 +156,7 @@ export default function BriefingView({ teamId }: { teamId: string }) {
   const t = team.data;
   const teamMaps = mapsByRounds(t);
   const activeMap = mapFilter === "all" || teamMaps.includes(mapFilter) ? mapFilter : "all";
-  const scoped = activeMap === "all" ? items : items.filter((i) => i.map === activeMap);
+  const scoped = items.filter((i) => (activeMap === "all" || i.map === activeMap) && matchesCategory(i.kind, catFilter));
   const sampled = scoped.filter((i) => !i.lowSample);
   const low = scoped.filter((i) => i.lowSample);
   const counterAll = sampled.filter((i) => i.option !== undefined);
@@ -113,6 +165,15 @@ export default function BriefingView({ teamId }: { teamId: string }) {
   const counter = showAllCounter ? counterAll : counterAll.slice(0, 6);
   const titleA = isSelf ? "Our predictable tendencies" : "Ranked insights";
   const titleB = isSelf ? "What to keep an eye on in our own play" : "Counter-play: options to test";
+  const firstMap = activeMap === "all" ? (teamMaps[0] ?? "lotus") : activeMap;
+
+  const copyBriefing = () => {
+    const md = toMarkdown(t.name, plain, counter);
+    void navigator.clipboard?.writeText(md).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    });
+  };
 
   return (
     <div className={styles.page}>
@@ -134,6 +195,22 @@ export default function BriefingView({ teamId }: { teamId: string }) {
               {m}
             </ToggleChip>
           ))}
+        </div>
+        <div className={styles.filters} role="group" aria-label="Filter briefing by category">
+          {CATEGORIES.map((c) => (
+            <ToggleChip key={c.key} pressed={catFilter === c.key} onPress={() => setCatFilter(c.key)}>
+              {c.label}
+            </ToggleChip>
+          ))}
+          <button type="button" className={`mono ${styles.more}`} onClick={copyBriefing}>
+            {copied ? "Copied Markdown" : "Copy Markdown briefing"}
+          </button>
+          <a className={`mono ${styles.open}`} href={`#/print/${teamId}`}>
+            Print dossier
+          </a>
+          <a className={`mono ${styles.open}`} href={`#/app/${isSelf ? teamId : "79"}/vs/${isSelf ? "96" : teamId}/${firstMap}`}>
+            Matchup compare
+          </a>
         </div>
       </header>
 

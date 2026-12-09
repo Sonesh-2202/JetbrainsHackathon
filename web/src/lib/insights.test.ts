@@ -70,3 +70,21 @@ test("ranking puts sampled insights first, ordered by the interval lower bound",
   }
   assert.ok(items.length > 0, "Cloud9 has self-scouting insights");
 });
+
+test("op_impact and site_skew insights carry options and handles", (t) => {
+  const team = read<TeamFile>("teams/52324.json");
+  const maps = read<MapsFile>("maps.json");
+  if (!team || !maps) return t.skip("web/public/data not built");
+  const items = generateInsights(team, maps, 8);
+  const opImpacts = items.filter((i) => i.kind === "op_impact");
+  assert.ok(opImpacts.length > 0, "op_impact generated");
+  for (const item of opImpacts) {
+    assert.ok(item.option && item.option.length > 0);
+    assert.ok(item.count <= item.of);
+  }
+  const siteSkews = items.filter((i) => i.kind === "site_skew");
+  for (const item of siteSkews) {
+    assert.ok(item.option && item.option.length > 0);
+    assert.ok(item.count <= item.of);
+  }
+});

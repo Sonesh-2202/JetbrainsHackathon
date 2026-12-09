@@ -90,3 +90,19 @@ const GLYPH_PATHS: Record<GlyphName, ReactNode> = {
 };
 
 export const GLYPH_NAMES: GlyphName[] = ["trap", "sensor", "wall", "smoke", "flash", "recon", "turret", "operator", "semi"];
+
+/** Pick the matching geometric glyph for an ability class or specific ability slug. */
+export function classToGlyph(cls: string, slug?: string): GlyphName {
+  if (slug === "turret") return "turret";
+  if (slug === "alarmbot" || slug === "sonic-sensor") return "sensor";
+  if (slug === "toxic-screen" || slug === "shear" || slug === "barrier-mesh" || slug === "barrier-orb" || slug === "high-tide") {
+    return "wall";
+  }
+  if (slug === "nanoswarm" || slug === "poison-cloud" || cls === "semi-placeable") return "semi";
+  if (cls === "placeable") return "trap";
+  if (cls === "recon") return "recon";
+  if (cls === "smoke") return "smoke";
+  if (cls === "flash") return "flash";
+  if (cls === "operator") return "operator";
+  return "recon";
+}

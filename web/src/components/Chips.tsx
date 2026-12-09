@@ -25,9 +25,10 @@ interface ToggleProps {
   onPress: () => void;
   children: ReactNode;
   disabled?: boolean;
+  icon?: ReactNode;
 }
 
-export function ToggleChip({ pressed, onPress, children, disabled = false }: ToggleProps) {
+export function ToggleChip({ pressed, onPress, children, disabled = false, icon }: ToggleProps) {
   return (
     <button
       type="button"
@@ -36,6 +37,7 @@ export function ToggleChip({ pressed, onPress, children, disabled = false }: Tog
       disabled={disabled}
       onClick={onPress}
     >
+      {icon ? <span className={styles.icon} aria-hidden="true">{icon}</span> : null}
       {children}
     </button>
   );

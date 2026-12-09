@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cellCounts, rowView, type RateMode } from "./selectors.ts";
+import { cellCounts, filteredCellCounts, filteredRowView, formatSeconds, playerLabel, rowView, type RateMode } from "./selectors.ts";
 import type { TeamFile } from "./data.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -59,4 +59,29 @@ test("the 1 Hz share on Cloud9 is series-based (75.8 percent of casts)", (t) => 
   const share = team.coverage.casts_by_rate["1hz"] / team.coverage.casts;
   assert.ok(Math.abs(share - 0.758) < 0.001, `share ${share}`);
   assert.equal(team.coverage.low_rate_casts, team.coverage.casts_by_rate["1hz"]);
+});
+
+test("Phase A selectors resolve handles, slugs, and formatting", (t) => {
+  const team = load("79");
+  if (!team) return t.skip("web/public/data not built");
+  assert.ok(team.players && Object.keys(team.players).length > 0);
+  const [pid, handle] = Object.entries(team.players)[0];
+  assert.equal(playerLabel(team, pid), handle);
+  assert.equal(formatSeconds(-6), "-0:06");
+  assert.equal(formatSeconds(24), "0:24");
+
+  const body = team.maps.lotus;
+  const slugRow = body.utility_by_slug?.[0];
+  if (slugRow) {
+    const counts = filteredCellCounts(body, "cast", slugRow.side, {
+      agent: slugRow.agent,
+      cls: slugRow.class,
+      slug: slugRow.slug,
+      player: null,
+      window: "all",
+    });
+    assert.equal(counts.total, slugRow.casts);
+    const rv = filteredRowView(team, "lotus", "all", slugRow.side, slugRow.agent, slugRow.class, slugRow.slug, null, 8);
+    assert.equal(rv.count, slugRow.rounds_with);
+  }
 });

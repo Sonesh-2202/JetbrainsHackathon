@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import styles from "./Shell.module.css";
 
 const KEYS: [string, string][] = [
-  ["1 to 5", "Scout select, utility map, operator watch, mirror scout, method"],
+  ["1 to 6", "Scout select, utility map, operator watch, mirror scout, method, matchup"],
   ["[ and ]", "Previous and next map (utility and operator views)"],
   ["A and D", "Attack and defense side"],
   ["Space", "Play or pause the time-window replay"],

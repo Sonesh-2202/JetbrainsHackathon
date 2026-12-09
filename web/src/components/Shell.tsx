@@ -24,7 +24,7 @@ function SoundToggle() {
   );
 }
 
-export type Module = "scout" | "utility" | "operator" | "mirror" | "method";
+export type Module = "scout" | "utility" | "operator" | "mirror" | "method" | "matchup";
 
 interface ShellProps {
   module: Module | null;
@@ -44,12 +44,18 @@ const MODULES: { key: Module; label: string; key_: string }[] = [
   { key: "operator", label: "Operator watch", key_: "3" },
   { key: "mirror", label: "Mirror scout", key_: "4" },
   { key: "method", label: "Method", key_: "5" },
+  { key: "matchup", label: "Matchup", key_: "6" },
 ];
 
 export function Shell({ module, teamId, map, team, side, mirror = false, route, children }: ShellProps) {
   const hrefFor = (m: Module): string => {
     if (m === "scout") return "#/app";
     if (m === "method") return "#/method";
+    if (m === "matchup") {
+      const opp = teamId && teamId !== "79" ? teamId : "96";
+      const targetMap = map ?? "lotus";
+      return `#/app/79/vs/${opp}/${targetMap}`;
+    }
     if (m === "mirror") return teamId && mirror ? `#/app/mirror/${teamId}` : "#/app/mirror/79";
     if (!teamId || !map) return "#/app";
     return `#/app/${teamId}/${map}/${m}`;

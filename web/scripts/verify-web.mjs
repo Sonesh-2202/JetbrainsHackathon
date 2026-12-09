@@ -75,7 +75,7 @@ check("no page errors on utility", a.errors.length === 0 && b.errors.length === 
 await a.page.close();
 await b.page.close();
 
-// 1b. Operator colour-blind ramp + map switcher + 1280x720 viewport check
+// 1b. Operator colour-blind ramp + map switcher + player handles + 1280x720 viewport check
 const opPage = await openPage("#/app/52324/haven/operator", 1280);
 await opPage.page.setViewportSize({ width: 1280, height: 720 });
 await opPage.page.waitForTimeout(200);
@@ -83,8 +83,16 @@ const opOverflow = await opPage.page.evaluate(() => document.documentElement.scr
 const opText = await opPage.page.innerText("body");
 check("operator 1280x720 has zero overflow", opOverflow === 0, `${opOverflow} px`);
 check("operator has map switcher and colour-blind toggle", opText.includes("Colour-blind ramp") && opText.includes("lotus"));
+check("operator shows economy tiers and round outcome impact", opText.includes("With Operator") && opText.includes("Full (> 17k)"));
 check("no page errors on operator", opPage.errors.length === 0, opPage.errors.join(" | "));
 await opPage.page.close();
+
+// 1b2. Matchup compare view check
+const vsPage = await openPage("#/app/79/vs/96/lotus", 1280);
+const vsText = (await vsPage.page.innerText("body")).toLowerCase();
+check("matchup compares Cloud9 vs G2 Esports on lotus", vsText.includes("cloud9") && vsText.includes("g2 esports") && vsText.includes("head-to-head metrics"));
+check("no page errors on matchup", vsPage.errors.length === 0, vsPage.errors.join(" | "));
+await vsPage.page.close();
 
 // 1c. Print view PDF export check
 const outQaDir = resolve(webRoot, "..", "scratch", "design", "qa");

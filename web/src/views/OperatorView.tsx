@@ -1,21 +1,26 @@
 import { EvidenceMeter } from "../components/EvidenceMeter";
-import { Heatmap } from "../components/Heatmap";
+import { Glyph } from "../components/Glyphs";
+import { CAST_GRID, Heatmap } from "../components/Heatmap";
 import { ScaleLegend } from "../components/ScaleLegend";
 import { SideToggle, ToggleChip } from "../components/Chips";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { countCells } from "../lib/casts";
-import type { Side, TeamFile } from "../lib/data";
-import { fmtInt, pct } from "../lib/format";
+import type { IndexFile, MapGeo, Side, TeamFile } from "../lib/data";
+import { fmtInt, pct, pctRange } from "../lib/format";
 import { loadIndex, loadMapGeo, loadTeam } from "../lib/loader";
-import { binSizeMetres, bodyFor, mapsByRounds, oneHzBody, SIDE_LABEL, type WindowKey } from "../lib/selectors";
+import { prefColourBlind, prefExcl1Hz, resolveBoolPref, setPrefColourBlind, setPrefExcl1Hz } from "../lib/prefs";
+import { binSizeMetres, bodyFor, mapsByRounds, oneHzBody, playerLabel, SIDE_LABEL, siteNameForKey, type WindowKey } from "../lib/selectors";
 import { wilsonInterval } from "../lib/stats";
 import { useAsync } from "../lib/useAsync";
 import { navigate, setQuery, useRoute } from "../router";
-import { CAST_GRID } from "../components/Heatmap";
-import type { IndexFile, MapGeo } from "../lib/data";
 import styles from "./Views.module.css";
 
 const HOLD_WINDOWS: WindowKey[] = ["0-20s", "20-40s", "40s+"];
+const ECON_TIERS = [
+  { key: "eco", label: "Eco (<= 8k)" },
+  { key: "half", label: "Half (8k-17k)" },
+  { key: "full", label: "Full (> 17k)" },
+] as const;
 
 interface OperatorViewProps {
   teamId: string;
@@ -26,8 +31,8 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
   const route = useRoute();
   const q = route.query;
   const side: Side = q.get("side") === "attacker" ? "attacker" : "defender";
-  const excluded = q.get("excl1hz") === "1";
-  const colourBlind = q.get("cb") === "1";
+  const excluded = resolveBoolPref(q.get("excl1hz"), prefExcl1Hz());
+  const colourBlind = resolveBoolPref(q.get("cb"), prefColourBlind());
   const wParam = q.get("window") ?? "0-20s";
   const holdWindow: WindowKey = (HOLD_WINDOWS as string[]).includes(wParam) ? (wParam as WindowKey) : "0-20s";
 
@@ -50,6 +55,17 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
   const lowSampleBelow = index.status === "ready" ? index.data.thresholds.low_sample_rounds : 8;
   const rampVariant = colourBlind ? "cividis" : "ember";
 
+  const toggleExcl = () => {
+    const next = !excluded;
+    setPrefExcl1Hz(next);
+    setQuery({ excl1hz: next ? "1" : "0" });
+  };
+  const toggleCb = () => {
+    const next = !colourBlind;
+    setPrefColourBlind(next);
+    setQuery({ cb: next ? "1" : "0" });
+  };
+
   const mapStrip = (
     <div className={styles.controls} role="group" aria-label="Map">
       {teamMaps.map((m) => (
@@ -67,10 +83,10 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
   const controls = (
     <div className={styles.controls}>
       <SideToggle side={side} onChange={(s) => setQuery({ side: s })} />
-      <ToggleChip pressed={excluded} onPress={() => setQuery({ excl1hz: excluded ? null : "1" })}>
+      <ToggleChip pressed={excluded} onPress={toggleExcl}>
         Exclude 1 Hz data
       </ToggleChip>
-      <ToggleChip pressed={colourBlind} onPress={() => setQuery({ cb: colourBlind ? null : "1" })}>
+      <ToggleChip pressed={colourBlind} onPress={toggleCb}>
         Colour-blind ramp
       </ToggleChip>
     </div>
@@ -95,6 +111,9 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
   }
 
   const op = body.operator[side];
+  const impact = body.operator_impact?.[side];
+  const econ = body.economy?.[side];
+  const holdBySite = side === "defender" ? Object.entries(body.hold_by_site ?? {}).sort((a, b) => a[0].localeCompare(b[0])) : [];
   const oneHzOp = one?.operator[side];
   const holdCounts = countCells(body.hold_grids, (key) => key === `${side}|${holdWindow}`);
   const modeRow = body.hold_mode[holdWindow];
@@ -108,6 +127,9 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
     <div className={styles.page}>
       <header className={styles.pageHead}>
         <h1 className={`display ${styles.h1}`}>
+          <span className={styles.inlineGlyph} aria-hidden="true">
+            <Glyph name="operator" size={24} />
+          </span>{" "}
           {t.name} · {map} · Operator
         </h1>
         <p className={`mono ${styles.lede}`}>
@@ -147,6 +169,80 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
             )}
           </section>
 
+          {impact ? (
+            <section className={styles.block} aria-labelledby="impact-heading">
+              <h2 id="impact-heading" className="label">
+                Round outcome impact · {SIDE_LABEL[side]}
+              </h2>
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <caption className="mono">Complete rounds with vs without an Operator at freezetime end.</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Loadout</th>
+                      <th scope="col">Rounds won</th>
+                      <th scope="col">Win rate</th>
+                      <th scope="col">95% CI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row">With Operator</th>
+                      <td className="mono">{impact.with_op_wins} / {impact.with_op_rounds}</td>
+                      <td className="mono">{pct(impact.with_op_win_rate)}</td>
+                      <td className="mono">{pctRange(impact.with_op_wilson)}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Without Operator</th>
+                      <td className="mono">{impact.without_op_wins} / {impact.without_op_rounds}</td>
+                      <td className="mono">{pct(impact.without_op_win_rate)}</td>
+                      <td className="mono">{pctRange(impact.without_op_wilson)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
+          {econ ? (
+            <section className={styles.block} aria-labelledby="econ-heading">
+              <h2 id="econ-heading" className="label">
+                Economy tiers · {SIDE_LABEL[side]}
+              </h2>
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <caption className="mono">Team loadoutValue at freezetime end.</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Tier</th>
+                      <th scope="col">Rounds</th>
+                      <th scope="col">Round wins</th>
+                      <th scope="col">Operator bought</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ECON_TIERS.map(({ key, label }) => {
+                      const row = econ[key];
+                      if (!row || row.rounds === 0) return null;
+                      return (
+                        <tr key={key}>
+                          <th scope="row">{label}</th>
+                          <td className="mono">{row.rounds}</td>
+                          <td className="mono">
+                            {row.wins} / {row.rounds} ({pct(row.win_rate)})
+                          </td>
+                          <td className="mono">
+                            {row.op_bought} / {row.rounds} ({pct(row.op_rate)})
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
           <section className={styles.block} aria-labelledby="holders-heading">
             <h2 id="holders-heading" className="label">
               Holders and handoffs
@@ -156,8 +252,8 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                 <caption className="mono">Holder rounds are rounds in which this player held the Operator.</caption>
                 <thead>
                   <tr>
+                    <th scope="col">Player</th>
                     <th scope="col">Agent</th>
-                    <th scope="col">Player ID</th>
                     <th scope="col">Rounds held</th>
                     <th scope="col">Share of purchases</th>
                   </tr>
@@ -165,8 +261,8 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                 <tbody>
                   {op.holders.map((h) => (
                     <tr key={`${h.player}-${h.agent}`}>
+                      <td className="mono">{playerLabel(t, h.player)}</td>
                       <td className="mono">{h.agent}</td>
-                      <td className="mono">{h.player}</td>
                       <td className="mono">{h.rounds}</td>
                       <td className="mono">{op.bought > 0 ? pct(h.rounds / op.bought) : "n/a"}</td>
                     </tr>
@@ -192,13 +288,13 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                 Mid-round pickups:{" "}
                 {op.handoff_targets
                   .slice(0, 4)
-                  .map((t) => `${t.agent} (${t.player}): ${t.count}`)
+                  .map((target) => `${playerLabel(t, target.player)} (${target.agent}): ${target.count}`)
                   .join(" · ")}
                 .
               </p>
             ) : null}
             <p className={`mono ${styles.caption}`}>
-              Players are shown by feed ID, not by name. Agents come from the feed&apos;s character field.
+              Player handles come from meta/players.csv with feed fallback. Agents come from the feed&apos;s character field.
             </p>
           </section>
         </div>
@@ -218,7 +314,16 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                   ))}
                 </div>
                 <div className={styles.canvasWrap}>
-                  <Heatmap geo={geo} counts={holdCounts} scale="sqrt" smooth={false} palette={rampVariant} summary={holdSummary} />
+                  <Heatmap
+                    geo={geo}
+                    counts={holdCounts}
+                    scale="sqrt"
+                    smooth={false}
+                    palette={rampVariant}
+                    summary={holdSummary}
+                    interactive
+                    unitLabel="samples"
+                  />
                 </div>
                 <ScaleLegend
                   scale="sqrt"
@@ -227,6 +332,7 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                   cellsUsed={holdCounts.cells.size}
                   bin={bin}
                   variant={rampVariant}
+                  unit="samples"
                 />
                 {modeRow ? (
                   <div className={styles.forward}>
@@ -246,6 +352,14 @@ export default function OperatorView({ teamId, map }: OperatorViewProps) {
                 ) : (
                   <EmptyState title="No hold samples for this window" />
                 )}
+                {holdBySite.length > 0 ? (
+                  <p className={`mono ${styles.caption}`}>
+                    By planted site:{" "}
+                    {holdBySite
+                      .map(([siteId, s]) => `${siteNameForKey(geo, siteId)}: ${s.forward} fwd / ${s.passive} pas (${pct(s.share_forward)})`)
+                      .join(" · ")}
+                  </p>
+                ) : null}
                 <p className={`mono ${styles.caption}`}>
                   Forward = within the forward distance of the planted site. Passive = further away. Denominator:
                   position samples.

@@ -1,8 +1,8 @@
-﻿// Pure selectors: turn a team file into the numbers a view shows. Counts come from the export.
+// Pure selectors: turn a team file into the numbers a view shows. Counts come from the export.
 // Intervals are recomputed here with the same Wilson formula the pipeline uses, so the 1 Hz toggle
 // can change n and the interval together.
 import { countCells, type CellCounts } from "./casts.ts";
-import type { CellEntry, MapBody, MapGeo, RateCounts, Side, TeamFile, UtilityRow } from "./data.ts";
+import type { CellEntry, MapBody, MapGeo, RateCounts, Side, Site, TeamFile, UtilityRow } from "./data.ts";
 import { isLowSample, share, wilsonInterval } from "./stats.ts";
 
 export const WINDOWS = ["pre-round", "0-20s", "20-40s", "40s+"] as const;
@@ -215,5 +215,211 @@ export function binSizeMetres(geo: MapGeo, gridBins: number): { width: number; h
 export function rateShare(counts: RateCounts): number {
   const total = counts["1hz"] + counts["5hz"] + counts.unknown;
   return total > 0 ? counts["1hz"] / total : 0;
+}
+
+/** Resolve a player ID to their display handle (`meta/players.csv` + feed fallback). */
+export function playerLabel(team: TeamFile | null | undefined, playerId: string): string {
+  return team?.players?.[playerId] ?? playerId;
+}
+
+/** Format a site ID (`site-1`) or `Site` object with optional human-verified callout (`A SITE`). */
+export function siteLabel(site: Pick<Site, "number" | "callout">): string {
+  return site.callout ? `${site.callout} SITE` : `SITE ${site.number}`;
+}
+
+/** Format a site key like `"site-1"` against map metadata. */
+export function siteNameForKey(geo: MapGeo | null | undefined, siteKey: string): string {
+  const num = Number(siteKey.replace(/^site-/, ""));
+  const found = geo?.sites.find((s) => s.number === num);
+  return found ? siteLabel(found) : siteKey.toUpperCase().replace("-", " ");
+}
+
+/** Format seconds in round (including negative buy-phase offsets like `-6` -> `-0:06`). */
+export function formatSeconds(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined) return "n/a";
+  const sign = sec < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(sec));
+  const m = Math.floor(abs / 60);
+  const s = abs % 60;
+  return `${sign}${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function slugsFor(
+  body: MapBody,
+  side: Side,
+  agent: string | null,
+  cls: string | null,
+  semiSlugs: readonly string[] = [],
+): string[] {
+  const slugs = new Set<string>();
+  for (const row of body.utility_by_slug ?? []) {
+    if (row.side !== side) continue;
+    if (agent !== null && row.agent !== agent) continue;
+    if (cls === "semi-placeable") {
+      if (!semiSlugs.includes(row.slug)) continue;
+    } else if (cls !== null && row.class !== cls) {
+      continue;
+    }
+    slugs.add(row.slug);
+  }
+  return [...slugs].sort();
+}
+
+export function playersFor(
+  body: MapBody,
+  side: Side,
+  agent: string | null,
+  cls: string | null,
+): string[] {
+  const players = new Set<string>();
+  for (const row of body.utility_by_player ?? []) {
+    if (row.side !== side) continue;
+    if (agent !== null && row.agent !== agent) continue;
+    if (cls !== null && cls !== "semi-placeable" && row.class !== cls) continue;
+    players.add(row.player);
+  }
+  return [...players].sort();
+}
+
+export interface GridFilterOptions {
+  agent: string | null;
+  cls: string | null;
+  slug: string | null;
+  player: string | null;
+  window: WindowFilter;
+  semiSlugs?: readonly string[];
+}
+
+/** Filtered cell counts supporting class, semi-placeable, specific ability slug, and player filters. */
+export function filteredCellCounts(
+  body: MapBody,
+  kind: "cast" | "landing",
+  side: Side,
+  opts: GridFilterOptions,
+): CellCounts {
+  const { agent, cls, slug, player, window, semiSlugs = [] } = opts;
+  if (kind === "landing") {
+    return cellCounts(body, "landing", side, agent, cls === "semi-placeable" ? null : cls, window);
+  }
+  if (cls === "semi-placeable" && body.slug_grids) {
+    return countCells(body.slug_grids, (key) => {
+      const [s, a, sl, w] = key.split("|");
+      return (
+        s === side &&
+        (agent === null || a === agent) &&
+        (slug !== null ? sl === slug : semiSlugs.includes(sl)) &&
+        (window === "all" || w === window)
+      );
+    });
+  }
+  if (slug !== null && body.slug_grids) {
+    return countCells(body.slug_grids, (key) => {
+      const [s, a, sl, w] = key.split("|");
+      return s === side && (agent === null || a === agent) && sl === slug && (window === "all" || w === window);
+    });
+  }
+  if (player !== null && body.player_grids) {
+    return countCells(body.player_grids, (key) => {
+      const [s, p, a, c, w] = key.split("|");
+      return (
+        s === side &&
+        p === player &&
+        (agent === null || a === agent) &&
+        (cls === null || c === cls) &&
+        (window === "all" || w === window)
+      );
+    });
+  }
+  return cellCounts(body, "cast", side, agent, cls === "semi-placeable" ? null : cls, window);
+}
+
+export function filteredOneHzCellShare(
+  team: TeamFile,
+  map: string,
+  side: Side,
+  opts: GridFilterOptions,
+): Map<number, number> {
+  const full = bodyFor(team, map, "all");
+  const one = oneHzBody(team, map);
+  const out = new Map<number, number>();
+  if (!full || !one) return out;
+  const total = filteredCellCounts(full, "cast", side, opts).cells;
+  const hz1 = filteredCellCounts(one, "cast", side, opts).cells;
+  for (const [cell, n] of total) {
+    const k = hz1.get(cell) ?? 0;
+    if (n > 0 && k > 0) out.set(cell, k / n);
+  }
+  return out;
+}
+
+/** Evidence row supporting class, semi-placeable, specific ability slug, and player filters. */
+export function filteredRowView(
+  team: TeamFile,
+  map: string,
+  mode: RateMode,
+  side: Side,
+  agent: string | null,
+  cls: string,
+  slug: string | null,
+  player: string | null,
+  lowSampleBelow: number,
+  semiSlugs: readonly string[] = [],
+): RowView {
+  if (slug === null && player === null && cls !== "semi-placeable") {
+    return rowView(team, map, mode, side, agent, cls, lowSampleBelow);
+  }
+  const body = bodyFor(team, map, mode);
+  const one = mode === "all" ? oneHzBody(team, map) : null;
+  const of = body?.rounds[side] ?? 0;
+  const oneHzOf = one?.rounds[side] ?? 0;
+
+  const pickMetrics = (src: MapBody | null): { count: number; casts: number } => {
+    if (!src) return { count: 0, casts: 0 };
+    if (slug !== null && src.utility_by_slug) {
+      const matching = src.utility_by_slug.filter(
+        (r) => r.side === side && r.slug === slug && (agent === null || r.agent === agent),
+      );
+      if (matching.length === 1) return { count: matching[0].rounds_with, casts: matching[0].casts };
+      return {
+        count: Math.min(src.rounds[side] ?? 0, matching.reduce((s, r) => s + r.rounds_with, 0)),
+        casts: matching.reduce((s, r) => s + r.casts, 0),
+      };
+    }
+    if (cls === "semi-placeable" && src.utility_by_slug) {
+      const matching = src.utility_by_slug.filter(
+        (r) => r.side === side && semiSlugs.includes(r.slug) && (agent === null || r.agent === agent),
+      );
+      // Distinct rounds across two slugs is bounded by [max, sum]; show max single-slug rounds when pooled across agents.
+      return {
+        count: matching.reduce((m, r) => Math.max(m, r.rounds_with), 0),
+        casts: matching.reduce((s, r) => s + r.casts, 0),
+      };
+    }
+    if (player !== null && src.utility_by_player) {
+      const matching = src.utility_by_player.filter(
+        (r) => r.side === side && r.player === player && r.class === cls && (agent === null || r.agent === agent),
+      );
+      if (matching.length === 1) return { count: matching[0].rounds_with, casts: matching[0].casts };
+      return {
+        count: matching.reduce((m, r) => Math.max(m, r.rounds_with), 0),
+        casts: matching.reduce((s, r) => s + r.casts, 0),
+      };
+    }
+    return { count: 0, casts: 0 };
+  };
+
+  const main = pickMetrics(body);
+  const hz1 = pickMetrics(one);
+  const [lo, hi] = wilsonInterval(main.count, of);
+  return {
+    count: main.count,
+    of,
+    casts: main.casts,
+    oneHz: hz1.count,
+    oneHzOf,
+    share: share(main.count, of),
+    wilson: [lo, hi],
+    lowSample: isLowSample(of, lowSampleBelow),
+  };
 }
 

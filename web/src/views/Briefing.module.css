@@ -69,10 +69,18 @@
 }
 
 .kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-micro);
   color: var(--signal);
   text-transform: uppercase;
   letter-spacing: 0.08em;
+}
+
+.kindGlyph {
+  display: inline-flex;
+  align-items: center;
 }
 
 .headline {

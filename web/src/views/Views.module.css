@@ -398,10 +398,12 @@
 
 /* On the paper palette, every text role is ink. Labels and captions keep their size, not their grey. */
 .print p,
+.print h2,
 .print th,
 .print td,
 .print caption,
-.print .label {
+.print li,
+.print :global(.label) {
   color: var(--ink-950);
 }
 
@@ -454,4 +456,71 @@
 
 .input::placeholder {
   color: var(--bone-400);
+}
+
+.inlineGlyph {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.actionLink {
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+}
+
+.matchupGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.selectLabel {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.select {
+  padding: 6px 10px;
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+  background: var(--ink-900);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.printGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.printSub {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.printList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-micro);
+  color: var(--ink-950);
+}
+
+@media (max-width: 900px) {
+  .matchupGrid,
+  .printGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

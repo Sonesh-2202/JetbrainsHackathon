@@ -7,9 +7,19 @@
 //
 // Anti-strat items are options to test, never guarantees. Each one names the reason it may not hold.
 import type { MapBody, MapsFile, Side, TeamFile } from "./data.ts";
+import { playerLabel, siteNameForKey } from "./selectors.ts";
 import { wilsonInterval } from "./stats.ts";
 
-export type InsightKind = "utility" | "timing" | "concentration" | "operator" | "hold" | "handoff" | "avoided";
+export type InsightKind =
+  | "utility"
+  | "timing"
+  | "concentration"
+  | "operator"
+  | "op_impact"
+  | "hold"
+  | "handoff"
+  | "site_skew"
+  | "avoided";
 
 export interface Insight {
   id: string;
@@ -110,7 +120,12 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
       const placeable = classCounts(body, side, "placeable");
       const totalPlaceable = Object.values(placeable.byWindow).reduce((s, n) => s + n, 0);
       const buyPhase = placeable.byWindow["pre-round"] ?? 0;
+      const timingStat = body.timing_stats?.[`${side}|placeable`];
       if (totalPlaceable > 0) {
+        const medianText =
+          timingStat?.median !== null && timingStat?.median !== undefined
+            ? ` Median cast time: ${timingStat.median} s from live start (IQR ${timingStat.p25} s to ${timingStat.p75} s).`
+            : "";
         const timing = build(
           {
             id: `timing|${prefix}|${map}|${side}`,
@@ -120,7 +135,7 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
             headline: `${buyPhase} of ${totalPlaceable} placeable casts on ${map} ${sideWord} are set in the ${WINDOW_WORD["pre-round"]}.`,
             count: buyPhase,
             of: totalPlaceable,
-            caveat: "Buy-phase placement follows the economy. A round with a different buy changes it.",
+            caveat: `Buy-phase placement follows the economy. A round with a different buy changes it.${medianText}`,
             option: "Expect utility before the live start. Hold the first 20 seconds for information before committing into the area it covers.",
             source: `teams/${prefix}.json maps.${map}.grids (placeable, by window)`,
           },
@@ -175,13 +190,15 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
 
         const topTarget = op.handoff_targets?.[0];
         if (op.handoffs_in_round > 0 && topTarget && topTarget.count > 0 && topTarget.count <= op.handoffs_in_round) {
+          const handle = playerLabel(team, topTarget.player);
+          const label = handle !== topTarget.player ? `${handle} (player ${topTarget.player})` : `player ${topTarget.player}`;
           const handoff = build(
             {
               id: `handoff|${prefix}|${map}|${side}|${topTarget.player}|${topTarget.agent}`,
               kind: "handoff",
               map,
               side,
-              headline: `When the Operator changes hands mid-round on ${map} ${sideWord}, ${topTarget.agent} (player ${topTarget.player}) picks it up in ${topTarget.count} of ${op.handoffs_in_round} handoffs.`,
+              headline: `When the Operator changes hands mid-round on ${map} ${sideWord}, ${topTarget.agent} (${label}) picks it up in ${topTarget.count} of ${op.handoffs_in_round} handoffs.`,
               count: topTarget.count,
               of: op.handoffs_in_round,
               caveat: "Counts mid-round pickups by another teammate after a drop or death; small handoff counts vary by round survival.",
@@ -190,6 +207,52 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
             minN,
           );
           if (handoff) out.push(handoff);
+        }
+
+        // Operator win impact: when Op rounds clear sample threshold and buy rate >= 20%.
+        const impact = body.operator_impact?.[side];
+        if (impact && op.buy_rate >= 0.2 && impact.with_op_rounds >= minN) {
+          const opWin = build(
+            {
+              id: `op_impact|${prefix}|${map}|${side}`,
+              kind: "op_impact",
+              map,
+              side,
+              headline: `On ${map} ${sideWord}, the team wins ${impact.with_op_wins} of ${impact.with_op_rounds} rounds when holding an Operator.`,
+              count: impact.with_op_wins,
+              of: impact.with_op_rounds,
+              caveat: "Operator buys correlate with full-buy economy rounds; compare against their full-buy win rate before attributing causation.",
+              option: "Track their Operator buyer's economy after lost gun rounds; force or rush fast timings on eco/half rounds to deny early rifles into Op.",
+              source: `teams/${prefix}.json maps.${map}.operator_impact.${side}`,
+            },
+            minN,
+          );
+          if (opWin) out.push(opWin);
+        }
+      }
+
+      // Attack plant-site preference skew.
+      if (side === "attacker" && body.plant_sites && body.plant_sites.length > 1) {
+        const totalPlants = body.plant_sites.reduce((s, p) => s + p.plants, 0);
+        const topSite = [...body.plant_sites].sort((a, b) => b.plants - a.plants)[0];
+        if (totalPlants >= minN && topSite && topSite.plants / totalPlants >= 0.5) {
+          const siteText = siteNameForKey(geo, topSite.site);
+          const skew = build(
+            {
+              id: `site_skew|${prefix}|${map}|${side}|${topSite.site}`,
+              kind: "site_skew",
+              map,
+              side,
+              headline: `On ${map} attack, ${topSite.plants} of ${totalPlants} bomb plants land on ${siteText}.`,
+              count: topSite.plants,
+              of: totalPlants,
+              caveat: "Plant counts reflect rounds that reached a plant; fast retakes or defense holds elsewhere are not counted here.",
+              option: `Expect heavy ${siteText} pressure on ${map}; test anchoring an extra info or stall piece toward ${siteText} approaches.`,
+              source: `teams/${prefix}.json maps.${map}.plant_sites`,
+            },
+            minN,
+          );
+          if (skew) out.push(skew);
         }
       }
 

@@ -286,3 +286,23 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - `scripts/verify_rates.py` initially flagged `operator.impact.without_op_rounds` mismatches on 8 teams where a team bought 0 Operators in its `1hz` subset (so `operator[side]` wasn't emitted for that subset). Moved win-impact to map-level `operator_impact[side]` keyed by `rounds`, after which all 12 teams passed `verify_rates.py`.
 
 **Human changes:** none yet.
+
+---
+
+## 2026-12-09 — Phase B: Frontend 2.0 (Interactive maps, Glyphs, Matchup Compare, Dossier)
+
+**Prompt:** Start Phase B.
+
+**Result:**
+- Updated `web/src/lib/data.ts`, `selectors.ts`, and `prefs.ts` for player handles, ability-slug/player/semi-placeable filters, timing percentiles, economy tiers, Operator win impact, plant sites, and persistent `cb` / `excl1hz` preferences.
+- Made `Heatmap.tsx` interactive (hover/click cell inspection with binned counts and zone readout, callout support) and updated `ScaleLegend.tsx` unit labelling (`samples` on Operator hold maps).
+- Wired geometric SVG icons (`Glyphs.tsx` `classToGlyph`) into `ToggleChip`, `UtilityView`, `OperatorView`, and `BriefingView`.
+- Built `MatchupView.tsx` (`#/app/:teamA/vs/:teamB/:map`, shortcut `6`) for side-by-side Cloud9 vs Opponent map and metric comparisons.
+- Expanded `insights.ts` (`op_impact`, `site_skew`, median timing, player handle resolution), added category filtering and Copy Markdown to `BriefingView.tsx`, and upgraded `PrintView.tsx` to a 2-column A4 Scouting Dossier.
+- Verified: 14/14 JS tests pass, `npm run contrast` AA pass, `vite build` 170 ms, `verify-web.mjs` 21/21 pass (filter latency 16-20 ms, PDF 30,305 bytes), `qa-screens.mjs` 65/65 pass (0 failing across 390/768/1280x720/1280/1920), 94 Python tests pass, leak check clean.
+
+**Mistakes caught during verification:**
+- `qa-screens.mjs` (`axe-core`) caught 4 `color-contrast` violations on `PrintView.tsx` because `.print .label` in `Views.module.css` was CSS-module-scoped instead of styling global `.label`. Fixed with `.print :global(.label)`, bringing all 65 route/viewport checks to 0 violations.
+- Visual review of `operator-1280x720.png` caught `ScaleLegend` displaying `"casts"` under Operator hold heatmaps; added `unit="samples"`.
+
+**Human changes:** none yet.

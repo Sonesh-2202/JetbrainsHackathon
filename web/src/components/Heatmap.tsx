@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { oklchToRgba, rgbaCss } from "../lib/color";
 import type { CellCounts } from "../lib/casts";
 import type { MapGeo } from "../lib/data";
+import { pct } from "../lib/format";
 import { palette, type PaletteName } from "../lib/palette";
 import { rampColour, type RampVariant } from "../lib/ramps";
+import { siteLabel } from "../lib/selectors";
 import styles from "./Heatmap.module.css";
 
 /** Cast counts are binned on a 24 x 24 grid. The silhouette uses the 128 grid from the pipeline. */
@@ -22,12 +24,40 @@ interface HeatmapProps {
   palette?: RampVariant;
   /** Text equivalent of the key insight, read by screen readers. */
   summary: string;
+  /** Show interactive cell hover/click readout below the canvas. */
+  interactive?: boolean;
+  /** Unit label in the interactive readout (default "casts"). */
+  unitLabel?: string;
 }
 
 const fill = (name: PaletteName): string => rgbaCss(oklchToRgba(palette[name]));
 
-export function Heatmap({ geo, counts, scale, smooth, hatch, palette: variant = "ember", summary }: HeatmapProps) {
+function pointerToCell(e: MouseEvent<HTMLCanvasElement>): number | null {
+  const rect = e.currentTarget.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const u = (e.clientX - rect.left) / rect.width;
+  const v = 1 - (e.clientY - rect.top) / rect.height;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  const col = Math.min(CAST_GRID - 1, Math.max(0, Math.floor(u * CAST_GRID)));
+  const row = Math.min(CAST_GRID - 1, Math.max(0, Math.floor(v * CAST_GRID)));
+  return row * CAST_GRID + col;
+}
+
+export function Heatmap({
+  geo,
+  counts,
+  scale,
+  smooth,
+  hatch,
+  palette: variant = "ember",
+  summary,
+  interactive = false,
+  unitLabel = "casts",
+}: HeatmapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [hoverCell, setHoverCell] = useState<number | null>(null);
+  const [pinnedCell, setPinnedCell] = useState<number | null>(null);
+  const activeCell = interactive ? (pinnedCell ?? hoverCell) : null;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -37,7 +67,9 @@ export function Heatmap({ geo, counts, scale, smooth, hatch, palette: variant = 
     let frame = 0;
     const redraw = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => drawHeatmap(canvas, geo, counts, scale, smooth, hatch ?? null, variant));
+      frame = requestAnimationFrame(() =>
+        drawHeatmap(canvas, geo, counts, scale, smooth, hatch ?? null, variant, activeCell, pinnedCell !== null),
+      );
     };
     redraw();
     const observer = new ResizeObserver(redraw);
@@ -47,19 +79,67 @@ export function Heatmap({ geo, counts, scale, smooth, hatch, palette: variant = 
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [geo, counts, scale, smooth, hatch, variant]);
+  }, [geo, counts, scale, smooth, hatch, variant, activeCell, pinnedCell]);
 
   const [minX, minY, maxX, maxY] = geo.bounds;
   const aspect = (maxX - minX) / (maxY - minY);
 
-  return (
+  const canvas = (
     <canvas
       ref={canvasRef}
       className={styles.canvas}
       role="img"
       aria-label={summary}
       style={{ aspectRatio: String(aspect) }}
+      onPointerMove={interactive ? (e) => setHoverCell(pointerToCell(e)) : undefined}
+      onPointerLeave={interactive ? () => setHoverCell(null) : undefined}
+      onClick={
+        interactive
+          ? (e) => {
+              const cell = pointerToCell(e);
+              if (cell !== null) {
+                setPinnedCell((prev) => (prev === cell ? null : cell));
+              }
+            }
+          : undefined
+      }
     />
+  );
+
+  if (!interactive) {
+    return canvas;
+  }
+
+  const inspectCell = pinnedCell ?? hoverCell;
+  const cellCount = inspectCell !== null ? (counts.cells.get(inspectCell) ?? 0) : 0;
+  const cellZone = inspectCell !== null ? geo.zones?.labels[inspectCell] : "";
+  const cellHatch = inspectCell !== null ? hatch?.get(inspectCell) : undefined;
+  const col = inspectCell !== null ? inspectCell % CAST_GRID : 0;
+  const row = inspectCell !== null ? Math.floor(inspectCell / CAST_GRID) : 0;
+
+  return (
+    <div className={styles.wrap}>
+      {canvas}
+      <div className={`mono ${styles.readout}`} aria-live="polite">
+        {inspectCell !== null ? (
+          <>
+            <span>
+              {pinnedCell !== null ? "PINNED " : ""}CELL ({col}, {row})
+              {cellZone ? ` · ${cellZone.toUpperCase()}` : ""} · {cellCount} {unitLabel}
+              {counts.total > 0 ? ` (${pct(cellCount / counts.total)})` : ""}
+              {cellHatch !== undefined ? ` · 1 Hz ${pct(cellHatch)}` : ""}
+            </span>
+            {pinnedCell !== null ? (
+              <button type="button" className={`mono ${styles.clearPin}`} onClick={() => setPinnedCell(null)}>
+                Unpin
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <span className={styles.muted}>Hover or click any cell on the map to inspect binned counts.</span>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -115,6 +195,8 @@ function drawHeatmap(
   smooth: boolean,
   hatch: ReadonlyMap<number, number> | null,
   variant: RampVariant,
+  activeCell: number | null,
+  isPinned: boolean,
 ): void {
   const cssW = canvas.clientWidth;
   const cssH = canvas.clientHeight;
@@ -212,6 +294,14 @@ function drawHeatmap(
     ctx.stroke();
     const onRight = site.u > 0.72;
     ctx.textAlign = onRight ? "right" : "left";
-    ctx.fillText(`SITE ${site.number}`, onRight ? x - s - 6 : x + s + 6, y);
+    ctx.fillText(siteLabel(site), onRight ? x - s - 6 : x + s + 6, y);
+  }
+
+  if (activeCell !== null && activeCell >= 0) {
+    const row = Math.floor(activeCell / CAST_GRID);
+    const col = activeCell % CAST_GRID;
+    ctx.strokeStyle = isPinned ? fill(variant === "glacier" ? "sky" : "signal") : fill("bone-100");
+    ctx.lineWidth = isPinned ? 2 : 1.5;
+    ctx.strokeRect(col * gw + 0.5, cssH - (row + 1) * gh + 0.5, Math.max(1, gw - 1), Math.max(1, gh - 1));
   }
 }

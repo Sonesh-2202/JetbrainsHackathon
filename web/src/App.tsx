@@ -14,6 +14,7 @@ const UtilityView = lazy(() => import("./views/UtilityView"));
 const OperatorView = lazy(() => import("./views/OperatorView"));
 const MethodView = lazy(() => import("./views/MethodView"));
 const BriefingView = lazy(() => import("./views/BriefingView"));
+const MatchupView = lazy(() => import("./views/MatchupView"));
 const PrintView = lazy(() => import("./views/PrintView"));
 const StyleguideView = lazy(() => import("./views/StyleguideView"));
 const CreditsView = lazy(() => import("./views/CreditsView"));
@@ -26,6 +27,7 @@ type Screen =
   | { kind: "briefing"; team: string }
   | { kind: "utility"; team: string; map: string }
   | { kind: "operator"; team: string; map: string }
+  | { kind: "matchup"; teamA: string; teamB: string; map: string }
   | { kind: "mirror"; team: string; map: string | null }
   | { kind: "method" }
   | { kind: "print"; team: string }
@@ -42,6 +44,9 @@ export function resolve(route: Route): Screen {
   }
   if (p[0] === "app" && p.length === 3 && p[2] === "briefing") {
     return { kind: "briefing", team: p[1] };
+  }
+  if (p[0] === "app" && p.length === 5 && p[2] === "vs") {
+    return { kind: "matchup", teamA: p[1], teamB: p[3], map: p[4] };
   }
   if (p[0] === "app" && p.length === 4 && (p[3] === "utility" || p[3] === "operator")) {
     return { kind: p[3], team: p[1], map: p[2] };
@@ -74,6 +79,11 @@ function useShortcuts(screen: Screen, route: Route): void {
       else if (k === "3" && inApp) navigate(`#/app/${(screen as { team: string }).team}/${(screen as { map: string }).map}/operator`);
       else if (k === "4") navigate(`#/app/mirror/${SELF_TEAMS[0]}`);
       else if (k === "5") navigate("#/method");
+      else if (k === "6") {
+        const opp = inApp ? (screen as { team: string }).team : "96";
+        const m = inApp ? (screen as { map: string }).map : "lotus";
+        navigate(`#/app/${SELF_TEAMS[0]}/vs/${opp === SELF_TEAMS[0] ? "96" : opp}/${m}`);
+      }
       else if ((k === "[" || k === "]") && (inApp || screen.kind === "mirror")) {
         const team = (screen as { team: string }).team;
         const current = screen.kind === "mirror" ? route.query.get("map") : (screen as { map: string }).map;
@@ -118,7 +128,9 @@ export default function App() {
   const activeTeamId =
     screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror" || screen.kind === "briefing"
       ? screen.team
-      : null;
+      : screen.kind === "matchup"
+        ? screen.teamB
+        : null;
   const shellTeam = useAsync<TeamFile | null>(
     () => (activeTeamId ? loadTeam(activeTeamId) : Promise.resolve(null)),
     activeTeamId ? `shell-team:${activeTeamId}` : "shell-team:none",
@@ -164,17 +176,28 @@ export default function App() {
   }
 
   const module: Module | null =
-    screen.kind === "scout" || screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror" || screen.kind === "method"
+    screen.kind === "scout" ||
+    screen.kind === "utility" ||
+    screen.kind === "operator" ||
+    screen.kind === "matchup" ||
+    screen.kind === "mirror" ||
+    screen.kind === "method"
       ? screen.kind
       : null;
-  const teamId = screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror" ? screen.team : null;
+  const teamId =
+    screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror"
+      ? screen.team
+      : screen.kind === "matchup"
+        ? screen.teamB
+        : null;
   // The briefing screen returns above. This keeps the screen union exhaustive for the code below.
-  const mapName = screen.kind === "utility" || screen.kind === "operator" ? screen.map : null;
+  const mapName = screen.kind === "utility" || screen.kind === "operator" || screen.kind === "matchup" ? screen.map : null;
 
   let body;
   if (screen.kind === "scout") body = <ScoutSelect />;
   else if (screen.kind === "utility") body = <UtilityView teamId={screen.team} map={screen.map} />;
   else if (screen.kind === "operator") body = <OperatorView teamId={screen.team} map={screen.map} />;
+  else if (screen.kind === "matchup") body = <MatchupView teamAId={screen.teamA} teamBId={screen.teamB} map={screen.map} />;
   else if (screen.kind === "mirror") body = <UtilityView teamId={screen.team} map={screen.map} mirror />;
   else if (screen.kind === "method") body = <MethodView />;
   else body = <p className="mono">Nothing at this address. Try the scout select (1).</p>;
