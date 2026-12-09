@@ -54,3 +54,9 @@ economy:
   # <= eco_max_loadout: eco/pistol; <= half_max_loadout: half/force; > half_max_loadout: full buy.
   eco_max_loadout: 8000
   half_max_loadout: 17000
+
+export:
+  # Open Question #3: include compact {series_id, game_number, round_number} VOD references
+  # (zero raw coordinates) for top patterns. Flip to false to strip round references on rebuild.
+  include_round_refs: true
+  max_round_refs: 12

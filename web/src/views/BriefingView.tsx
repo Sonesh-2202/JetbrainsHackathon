@@ -6,11 +6,12 @@ import { Panel } from "../components/Panel";
 import type { IndexFile, MapsFile, TeamFile } from "../lib/data";
 import { fmtInt, pct, pctRange } from "../lib/format";
 import { loadIndex, loadMapsMeta, loadTeam } from "../lib/loader";
-import { generateInsights, type Insight } from "../lib/insights";
-import { mapsByRounds } from "../lib/selectors";
+import { generateInsightsForPatch, type Insight } from "../lib/insights";
+import { mapsByRounds, metaShiftDeltas, patchesForMap, playerLabel, playerSignatureHabits, sortPatches } from "../lib/selectors";
 import { useAsync } from "../lib/useAsync";
 import { SELF_TEAMS } from "../lib/teams";
 import styles from "./Briefing.module.css";
+import viewStyles from "./Views.module.css";
 
 const KIND_LABEL: Record<Insight["kind"], string> = {
   utility: "Utility",
@@ -75,6 +76,24 @@ function Evidence({ item }: { item: Insight }) {
   );
 }
 
+function VodRoundRefs({ item }: { item: Insight }) {
+  if (!item.roundRefs || item.roundRefs.length === 0) return null;
+  return (
+    <details className={styles.vodDetails}>
+      <summary className={`mono ${styles.vodSummary}`}>
+        VOD rounds ({item.roundRefs.length})
+      </summary>
+      <ul className={`mono ${styles.vodList}`}>
+        {item.roundRefs.map((ref) => (
+          <li key={`${ref.series_id}-${ref.game_number}-${ref.round_number}`} className={styles.vodTag}>
+            S{ref.series_id} · G{ref.game_number} · R{ref.round_number}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function InsightCard({ teamId, item }: { teamId: string; item: Insight }) {
   return (
     <li className={styles.card}>
@@ -88,6 +107,7 @@ function InsightCard({ teamId, item }: { teamId: string; item: Insight }) {
       <p className={styles.headline}>{item.headline}</p>
       <Evidence item={item} />
       <p className={styles.caveat}>Why it may not hold: {item.caveat}</p>
+      <VodRoundRefs item={item} />
       <a className={`mono ${styles.open}`} href={target(teamId, item)}>
         Show on map
       </a>
@@ -109,6 +129,7 @@ function CounterCard({ teamId, item }: { teamId: string; item: Insight }) {
       <p className={styles.option}>{item.option}</p>
       <Evidence item={item} />
       <p className={styles.caveat}>Why it may not hold: {item.caveat}</p>
+      <VodRoundRefs item={item} />
       <a className={`mono ${styles.open}`} href={target(teamId, item)}>
         Show on map
       </a>
@@ -135,16 +156,20 @@ export default function BriefingView({ teamId }: { teamId: string }) {
   const maps = useAsync<MapsFile>(loadMapsMeta, "maps_meta");
   const index = useAsync<IndexFile>(loadIndex, "index");
   const [mapFilter, setMapFilter] = useState<string>("all");
+  const [patchFilter, setPatchFilter] = useState<string>("all");
   const [catFilter, setCatFilter] = useState<CategoryFilter>("all");
   const [showAllPlain, setShowAllPlain] = useState(false);
   const [showAllCounter, setShowAllCounter] = useState(false);
+  const [showAllPlayers, setShowAllPlayers] = useState(false);
   const [copied, setCopied] = useState(false);
   const isSelf = SELF_TEAMS.includes(teamId);
+  const threshold = index.status === "ready" ? index.data.thresholds.low_sample_rounds : 8;
   const items = useMemo<Insight[]>(() => {
     if (team.status !== "ready" || maps.status !== "ready") return [];
-    const threshold = index.status === "ready" ? index.data.thresholds.low_sample_rounds : 8;
-    return generateInsights(team.data, maps.data, threshold);
-  }, [team, maps, index]);
+    const patches = sortPatches(team.data.coverage.patches);
+    const activePatch = patchFilter === "all" || patches.includes(patchFilter) ? patchFilter : "all";
+    return generateInsightsForPatch(team.data, maps.data, threshold, activePatch);
+  }, [team, maps, threshold, patchFilter]);
 
   if (team.status === "loading" || maps.status === "loading" || index.status === "loading") {
     return <Skeleton lines={6} label="Loading the briefing" />;
@@ -156,6 +181,8 @@ export default function BriefingView({ teamId }: { teamId: string }) {
   const t = team.data;
   const teamMaps = mapsByRounds(t);
   const activeMap = mapFilter === "all" || teamMaps.includes(mapFilter) ? mapFilter : "all";
+  const allPatches = sortPatches(t.coverage.patches);
+  const activePatch = patchFilter === "all" || allPatches.includes(patchFilter) ? patchFilter : "all";
   const scoped = items.filter((i) => (activeMap === "all" || i.map === activeMap) && matchesCategory(i.kind, catFilter));
   const sampled = scoped.filter((i) => !i.lowSample);
   const low = scoped.filter((i) => i.lowSample);
@@ -166,6 +193,34 @@ export default function BriefingView({ teamId }: { teamId: string }) {
   const titleA = isSelf ? "Our predictable tendencies" : "Ranked insights";
   const titleB = isSelf ? "What to keep an eye on in our own play" : "Counter-play: options to test";
   const firstMap = activeMap === "all" ? (teamMaps[0] ?? "lotus") : activeMap;
+  const isGc = ["3429", "52324", "55261", "55796"].includes(teamId);
+  const vsBase = isSelf ? (teamId === "3429" ? "52324" : "96") : (isGc ? "3429" : "79");
+  const vsA = isSelf ? teamId : vsBase;
+  const vsB = isSelf ? vsBase : teamId;
+
+  const habitsAll = playerSignatureHabits(t, activeMap, threshold);
+  const habits = showAllPlayers ? habitsAll.slice(0, 20) : habitsAll.slice(0, 6);
+  const opHolders: { map: string; side: string; handle: string; agent: string; rounds: number; totalOp: number }[] = [];
+  for (const m of activeMap === "all" ? teamMaps : [activeMap]) {
+    const b = t.maps[m];
+    if (!b) continue;
+    for (const side of ["defender", "attacker"] as const) {
+      const op = b.operator[side];
+      if (!op || op.bought <= 0) continue;
+      for (const h of op.holders) {
+        opHolders.push({ map: m, side, handle: playerLabel(t, h.player), agent: h.agent, rounds: h.rounds, totalOp: op.bought });
+      }
+    }
+  }
+  opHolders.sort((a, b) => b.rounds - a.rounds);
+
+  const shiftMap = activeMap !== "all" ? activeMap : (teamMaps.find((m) => patchesForMap(t.maps[m]).length >= 2) ?? null);
+  const shiftBody = shiftMap ? t.maps[shiftMap] : null;
+  const shiftPatches = patchesForMap(shiftBody);
+  const shiftRows =
+    shiftBody && shiftPatches.length >= 2
+      ? metaShiftDeltas(shiftBody, shiftPatches[0], shiftPatches[shiftPatches.length - 1], threshold).slice(0, 6)
+      : [];
 
   const copyBriefing = () => {
     const md = toMarkdown(t.name, plain, counter);
@@ -196,6 +251,16 @@ export default function BriefingView({ teamId }: { teamId: string }) {
             </ToggleChip>
           ))}
         </div>
+        <div className={styles.filters} role="group" aria-label="Filter briefing by patch">
+          <ToggleChip pressed={activePatch === "all"} onPress={() => setPatchFilter("all")}>
+            All patches ({allPatches.length})
+          </ToggleChip>
+          {allPatches.map((p) => (
+            <ToggleChip key={p} pressed={activePatch === p} onPress={() => setPatchFilter(activePatch === p ? "all" : p)}>
+              {p}
+            </ToggleChip>
+          ))}
+        </div>
         <div className={styles.filters} role="group" aria-label="Filter briefing by category">
           {CATEGORIES.map((c) => (
             <ToggleChip key={c.key} pressed={catFilter === c.key} onPress={() => setCatFilter(c.key)}>
@@ -208,7 +273,10 @@ export default function BriefingView({ teamId }: { teamId: string }) {
           <a className={`mono ${styles.open}`} href={`#/print/${teamId}`}>
             Print dossier
           </a>
-          <a className={`mono ${styles.open}`} href={`#/app/${isSelf ? teamId : "79"}/vs/${isSelf ? "96" : teamId}/${firstMap}`}>
+          <a className={`mono ${styles.open}`} href={`#/print/${vsA}/vs/${vsB}`}>
+            Matchup dossier
+          </a>
+          <a className={`mono ${styles.open}`} href={`#/app/${vsA}/vs/${vsB}/${firstMap}`}>
             Matchup compare
           </a>
         </div>
@@ -270,6 +338,104 @@ export default function BriefingView({ teamId }: { teamId: string }) {
           </>
         )}
       </section>
+
+      <section className={styles.block} aria-labelledby="players-heading">
+        <h2 id="players-heading" className="label">
+          Player signature habits · {activeMap === "all" ? "all maps" : activeMap}
+        </h2>
+        {habits.length === 0 && opHolders.length === 0 ? (
+          <EmptyState title="No player habits recorded for this selection" />
+        ) : (
+          <>
+            <ol className={styles.list}>
+              {habits.map((h) => (
+                <li key={`${h.map}-${h.side}-${h.player}-${h.agent}-${h.cls}`} className={styles.card}>
+                  <p className={`mono ${styles.kind}`}>
+                    <span className={styles.kindGlyph} aria-hidden="true">
+                      <Glyph name={classToGlyph(h.cls)} size={13} />
+                    </span>
+                    {h.handle} · {h.agent} · {h.cls} · {h.side === "attacker" ? "attack" : "defense"} · {h.map}
+                    {h.lowSample ? " · LOW SAMPLE" : ""}
+                  </p>
+                  <p className={styles.headline}>
+                    {h.handle} ({h.agent}) uses {h.cls} utility in {h.roundsWith} of {h.roundsAvailable} {h.side === "attacker" ? "attack" : "defense"} rounds on {h.map}.
+                  </p>
+                  <p className={`mono ${styles.evidence}`}>
+                    {fmtInt(h.casts)} casts · {pct(h.share)} (95% CI {pctRange(h.wilson)}) · player ID {h.player}
+                  </p>
+                  <a
+                    className={`mono ${styles.open}`}
+                    href={`#/app/${teamId}/${h.map}/utility?side=${h.side}&player=${h.player}&agent=${h.agent}&class=${h.cls}`}
+                  >
+                    Show {h.handle} on map
+                  </a>
+                </li>
+              ))}
+            </ol>
+            {habitsAll.length > 6 ? (
+              <button type="button" className={`mono ${styles.more}`} onClick={() => setShowAllPlayers((v) => !v)}>
+                {showAllPlayers ? "Show top 6 player habits" : `Show top ${Math.min(20, habitsAll.length)} player habits`}
+              </button>
+            ) : null}
+            {opHolders.length > 0 ? (
+              <Panel>
+                <p className={`mono ${styles.evidence}`}>
+                  Primary Operator holders:{" "}
+                  {opHolders
+                    .slice(0, 6)
+                    .map((h) => `${h.handle} (${h.agent}, ${h.map} ${h.side === "defender" ? "def" : "atk"}: ${h.rounds}/${h.totalOp} Op buys)`)
+                    .join(" · ")}
+                </p>
+              </Panel>
+            ) : null}
+          </>
+        )}
+      </section>
+
+      {shiftRows.length > 0 && shiftMap ? (
+        <section className={styles.block} aria-labelledby="metashift-heading">
+          <h2 id="metashift-heading" className="label">
+            Meta-shift on {shiftMap} · patch {shiftPatches[0]} vs {shiftPatches[shiftPatches.length - 1]}
+          </h2>
+          <div className={viewStyles.tableWrap}>
+            <table className={viewStyles.table}>
+              <caption className="mono">
+                Largest share changes between earliest ({shiftPatches[0]}) and latest ({shiftPatches[shiftPatches.length - 1]}) patch on {shiftMap}.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Side · Pattern</th>
+                  <th scope="col">Patch {shiftPatches[0]}</th>
+                  <th scope="col">Patch {shiftPatches[shiftPatches.length - 1]}</th>
+                  <th scope="col">Shift</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shiftRows.map((m) => {
+                  const pp = Math.round(m.deltaPp * 100);
+                  return (
+                    <tr key={`${m.side}-${m.label}`}>
+                      <td className="mono">
+                        {m.side === "attacker" ? "Attack" : "Defense"} · {m.label}
+                      </td>
+                      <td className="mono">
+                        {m.baseCount} / {m.baseOf} ({pct(m.baseShare)}, CI {pctRange(m.baseWilson)})
+                      </td>
+                      <td className="mono">
+                        {m.targetCount} / {m.targetOf} ({pct(m.targetShare)}, CI {pctRange(m.targetWilson)})
+                      </td>
+                      <td className={`mono ${pp >= 0 ? styles.deltaPos : styles.deltaNeg}`}>
+                        {pp >= 0 ? `+${pp} pp` : `${pp} pp`}
+                        {m.lowSample ? " (low n)" : ""}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       {low.length > 0 ? (
         <section className={styles.block} aria-labelledby="low">

@@ -3,6 +3,7 @@ import { setQuery, type Route } from "../router";
 import { fmtInt, dateRange } from "../lib/format";
 import type { TeamFile } from "../lib/data";
 import { SIDE_LABEL, type WindowFilter } from "../lib/selectors";
+import { getLastTarget } from "../lib/prefs";
 import { setSound, soundOn } from "../lib/sound";
 import { ShortcutOverlay } from "./ShortcutOverlay";
 import styles from "./Shell.module.css";
@@ -57,8 +58,10 @@ export function Shell({ module, teamId, map, team, side, mirror = false, route, 
       return `#/app/79/vs/${opp}/${targetMap}`;
     }
     if (m === "mirror") return teamId && mirror ? `#/app/mirror/${teamId}` : "#/app/mirror/79";
-    if (!teamId || !map) return "#/app";
-    return `#/app/${teamId}/${map}/${m}`;
+    const fallback = getLastTarget();
+    const targetTeam = teamId ?? fallback.team;
+    const targetMap = map ?? fallback.map;
+    return `#/app/${targetTeam}/${targetMap}/${m}`;
   };
   const showRail = module !== null;
   const help = route.query.get("help") === "1";
@@ -125,7 +128,8 @@ export function Shell({ module, teamId, map, team, side, mirror = false, route, 
           League of Legends are trademarks of Riot Games, Inc. This project is not endorsed by Riot Games.
         </p>
         <p className="mono">
-          Orientation: data axes, not checked against the in-game minimap. Sites are numbered by plant count.
+          Data coordinates (u, v) are mirrored (det = -1) vs. the in-game minimap; site callouts A / B / C are verified
+          per map.
         </p>
       </footer>
       {help ? <ShortcutOverlay onClose={() => setQuery({ help: null })} /> : null}

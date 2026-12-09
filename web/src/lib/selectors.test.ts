@@ -4,8 +4,23 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cellCounts, filteredCellCounts, filteredRowView, formatSeconds, playerLabel, rowView, type RateMode } from "./selectors.ts";
-import type { TeamFile } from "./data.ts";
+import {
+  bodyForPatch,
+  cellCounts,
+  filteredCellCounts,
+  filteredRowView,
+  formatSeconds,
+  metaShiftDeltas,
+  patchesForMap,
+  patchRowView,
+  playerLabel,
+  playerSignatureHabits,
+  rowView,
+  siteNameForKey,
+  zoneLabelText,
+  type RateMode,
+} from "./selectors.ts";
+import type { MapsFile, TeamFile } from "./data.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const load = (id: string): TeamFile | null => {
@@ -84,4 +99,32 @@ test("Phase A selectors resolve handles, slugs, and formatting", (t) => {
     const rv = filteredRowView(team, "lotus", "all", slugRow.side, slugRow.agent, slugRow.class, slugRow.slug, null, 8);
     assert.equal(rv.count, slugRow.rounds_with);
   }
+});
+
+test("patch filter, meta-shift deltas, player signature habits, and A/B/C callouts", (t) => {
+  const team = load("96");
+  const mapsPath = join(here, "..", "..", "public", "data", "maps.json");
+  const maps = existsSync(mapsPath) ? (JSON.parse(readFileSync(mapsPath, "utf-8")) as MapsFile) : null;
+  if (!team || !maps) return t.skip("web/public/data not built");
+
+  const havenGeo = maps.haven;
+  assert.equal(siteNameForKey(havenGeo, "site-1"), "C SITE");
+  assert.equal(siteNameForKey(havenGeo, "site-2"), "A SITE");
+  assert.equal(siteNameForKey(havenGeo, "site-3"), "B SITE");
+  assert.equal(zoneLabelText(havenGeo, "site-1 near"), "C SITE NEAR");
+
+  const lotusBody = team.maps.lotus;
+  const patches = patchesForMap(lotusBody);
+  assert.ok(patches.length >= 2, "G2 Lotus has multiple patches");
+  const p0 = patches[0];
+  const pLast = patches[patches.length - 1];
+  const pBody = bodyForPatch(team, "lotus", "all", p0);
+  assert.ok(pBody && pBody.rounds.defender > 0);
+  const rvPatch = patchRowView(team, "lotus", "all", p0, "defender", null, "placeable", null, null, 8);
+  assert.equal(rvPatch.of, pBody.rounds.defender);
+
+  const shifts = metaShiftDeltas(lotusBody, p0, pLast, 8);
+  assert.ok(shifts.length > 0, "meta-shift deltas computed");
+  const habits = playerSignatureHabits(team, "lotus", 8);
+  assert.ok(habits.length > 0 && habits[0].handle !== habits[0].player, "player habits resolve handles");
 });

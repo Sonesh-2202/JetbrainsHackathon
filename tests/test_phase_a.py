@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -335,3 +336,57 @@ def test_process_series_phase_a_enrichments_and_rate_identity(tmp_path: Path) ->
     assert lotus["operator_impact"]["attacker"]["with_op_win_rate"] == pytest.approx(1.0)
     assert lotus["patches"]["11.00"]["rounds"]["attacker"] == 2
     assert lotus["timing_stats"]["attacker|smoke"]["median"] == 5
+    patch_util = lotus["patches"]["11.00"]["utility"]
+    assert patch_util[0]["agent"] == "viper"
+    assert patch_util[0]["rounds_with"] == 2
+    assert patch_util[0]["rounds_available"] == 2
+    assert "attacker|viper|smoke|0-20s" in lotus["patches"]["11.00"]["grids"]
+    assert "utility|attacker|viper|smoke" in lotus["round_refs"]
+    ref = lotus["round_refs"]["utility|attacker|viper|smoke"][0]
+    assert set(ref) == {"series_id", "game_number", "round_number"}
+    assert "operator|attacker" in lotus["round_refs"]
+
+    # When include_round_refs is False, round_refs is omitted from the export.
+    no_ref_thresholds = replace(thresholds, include_round_refs=False)
+    p_no_ref = process_series(
+        tmp_path,
+        SERIES,
+        classes,
+        no_ref_thresholds,
+        artifacts,
+        frozenset({T1, T2}),
+        {GAME},
+        {GAME: ("11.00", "2025-05-01T10:00:00Z")},
+    )
+    merged_no_ref = merge_series([p_no_ref])
+    payload_no_ref = export_team(
+        T1,
+        "Team One",
+        merged_no_ref["teams"][T1],
+        merged_no_ref,
+        no_ref_thresholds,
+        rates=merged_no_ref["rates"][T1],
+    )
+    assert "round_refs" not in payload_no_ref["maps"]["lotus"]
+
+
+def test_callouts_yaml_covers_all_13_maps() -> None:
+    callouts = load_callouts()
+    expected = {
+        "abyss",
+        "ascent",
+        "bind",
+        "breeze",
+        "corrode",
+        "fracture",
+        "haven",
+        "icebox",
+        "lotus",
+        "pearl",
+        "split",
+        "summit",
+        "sunset",
+    }
+    assert set(callouts) == expected
+    assert callouts["haven"] == {"site-1": "C", "site-2": "A", "site-3": "B"}
+    assert callouts["lotus"] == {"site-1": "A", "site-2": "C", "site-3": "B"}

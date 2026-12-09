@@ -75,6 +75,18 @@ check("no page errors on utility", a.errors.length === 0 && b.errors.length === 
 await a.page.close();
 await b.page.close();
 
+// 1a2. Patch filter & Meta-shift check on G2 Lotus
+const patchPage = await openPage("#/app/96/lotus/utility?side=attacker&class=placeable", 1280);
+const tPatch = performance.now();
+await patchPage.page.locator('[aria-label="Patch filter"] button', { hasText: "11.00" }).click();
+await patchPage.page.waitForFunction(() => window.location.hash.includes("patch=11.00"));
+const patchMs = Math.round(performance.now() - tPatch);
+const patchText = await patchPage.page.innerText("body");
+check("patch filter responds under 200 ms", patchMs < 200, `${patchMs} ms`);
+check("patch filter and meta-shift table render on utility", patchText.includes("PATCH 11.00") && patchText.includes("META-SHIFT"));
+check("verified A / B / C site callouts render on utility", patchText.includes("A SITE") && patchText.includes("C SITE"));
+await patchPage.page.close();
+
 // 1b. Operator colour-blind ramp + map switcher + player handles + 1280x720 viewport check
 const opPage = await openPage("#/app/52324/haven/operator", 1280);
 await opPage.page.setViewportSize({ width: 1280, height: 720 });
@@ -87,12 +99,45 @@ check("operator shows economy tiers and round outcome impact", opText.includes("
 check("no page errors on operator", opPage.errors.length === 0, opPage.errors.join(" | "));
 await opPage.page.close();
 
-// 1b2. Matchup compare view check
+// 1b2. Matchup compare & Briefing VOD/Player checks
 const vsPage = await openPage("#/app/79/vs/96/lotus", 1280);
 const vsText = (await vsPage.page.innerText("body")).toLowerCase();
-check("matchup compares Cloud9 vs G2 Esports on lotus", vsText.includes("cloud9") && vsText.includes("g2 esports") && vsText.includes("head-to-head metrics"));
+check("matchup compares Cloud9 vs G2 Esports on lotus with A/B/C sites", vsText.includes("cloud9") && vsText.includes("g2 esports") && vsText.includes("head-to-head metrics") && (vsText.includes("a site") || vsText.includes("c site")));
 check("no page errors on matchup", vsPage.errors.length === 0, vsPage.errors.join(" | "));
 await vsPage.page.close();
+
+const briefPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const briefErrors = [];
+briefPage.on("pageerror", (e) => briefErrors.push(String(e)));
+briefPage.on("console", (m) => m.type() === "error" && briefErrors.push(m.text()));
+await briefPage.goto(`${base}#/app/52324/briefing`, { waitUntil: "networkidle" });
+await briefPage.waitForSelector("h1", { timeout: 10000 });
+await briefPage.waitForTimeout(400);
+const briefText = await briefPage.innerText("body");
+const vodCount = await briefPage.locator("details summary", { hasText: "VOD rounds" }).count();
+check("briefing renders player habits, meta-shift, and collapsible VOD rounds", briefText.includes("PLAYER SIGNATURE HABITS") && vodCount > 0 && briefErrors.length === 0, `vod=${vodCount}`);
+await briefPage.close();
+
+// 1b3. End-to-end click navigation from Landing -> Scout Select -> Utility map -> Operator watch
+const navPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const navErrors = [];
+navPage.on("pageerror", (e) => navErrors.push(String(e)));
+navPage.on("console", (m) => m.type() === "error" && navErrors.push(m.text()));
+await navPage.goto(`${base}#/`, { waitUntil: "networkidle" });
+await navPage.getByRole("link", { name: "Open the scouting board" }).click();
+await navPage.waitForSelector("table", { timeout: 10000 });
+await navPage.locator('nav[aria-label="Modules"] a', { hasText: "Utility map" }).click();
+await navPage.waitForFunction(() => window.location.hash.includes("/utility"));
+await navPage.waitForSelector("canvas[role=img]", { timeout: 10000 });
+await navPage.locator('nav[aria-label="Modules"] a', { hasText: "Operator watch" }).click();
+await navPage.waitForFunction(() => window.location.hash.includes("/operator"));
+await navPage.waitForFunction(() => document.querySelector("h1")?.innerText.includes("OPERATOR"));
+await navPage.locator('nav[aria-label="Modules"] a', { hasText: "Scout select" }).click();
+await navPage.waitForSelector("table", { timeout: 10000 });
+await navPage.locator('nav[aria-label="Modules"] a', { hasText: "Operator watch" }).click();
+await navPage.waitForFunction(() => window.location.hash.includes("/operator"));
+check("sidebar Utility map & Operator watch navigation works from Scout Select", navErrors.length === 0, navErrors.join(" | "));
+await navPage.close();
 
 // 1c. Print view PDF export check
 const outQaDir = resolve(webRoot, "..", "scratch", "design", "qa");
@@ -107,6 +152,18 @@ await printPage.pdf({ path: pdfPath, format: "A4", landscape: true, printBackgro
 const pdfSize = statSync(pdfPath).size;
 check("print view exports non-empty PDF", pdfSize > 5000 && printErrors.length === 0, `${pdfSize} bytes`);
 await printPage.close();
+
+const printVsPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const printVsErrors = [];
+printVsPage.on("pageerror", (e) => printVsErrors.push(String(e)));
+await printVsPage.goto(`${base}#/print/79/vs/96`, { waitUntil: "networkidle" });
+await printVsPage.waitForSelector("table", { timeout: 10000 });
+const printVsText = (await printVsPage.innerText("body")).toLowerCase();
+const vsPdfPath = join(outQaDir, "print-79-vs-96.pdf");
+await printVsPage.pdf({ path: vsPdfPath, format: "A4", landscape: true, printBackground: true });
+const vsPdfSize = statSync(vsPdfPath).size;
+check("matchup print dossier renders shared deltas, Op holders, and exports PDF", vsPdfSize > 5000 && printVsErrors.length === 0 && printVsText.includes("shared map deltas") && printVsText.includes("operator holders"), `${vsPdfSize} bytes`);
+await printVsPage.close();
 
 // 2. Landing: vitals and reduced motion
 const landing = await openPage("#/", 1280);

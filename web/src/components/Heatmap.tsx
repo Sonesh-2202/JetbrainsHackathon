@@ -5,7 +5,7 @@ import type { MapGeo } from "../lib/data";
 import { pct } from "../lib/format";
 import { palette, type PaletteName } from "../lib/palette";
 import { rampColour, type RampVariant } from "../lib/ramps";
-import { siteLabel } from "../lib/selectors";
+import { siteLabel, zoneLabelText } from "../lib/selectors";
 import styles from "./Heatmap.module.css";
 
 /** Cast counts are binned on a 24 x 24 grid. The silhouette uses the 128 grid from the pipeline. */
@@ -112,7 +112,7 @@ export function Heatmap({
 
   const inspectCell = pinnedCell ?? hoverCell;
   const cellCount = inspectCell !== null ? (counts.cells.get(inspectCell) ?? 0) : 0;
-  const cellZone = inspectCell !== null ? geo.zones?.labels[inspectCell] : "";
+  const cellZone = inspectCell !== null ? zoneLabelText(geo, geo.zones?.labels[inspectCell] ?? "") : "";
   const cellHatch = inspectCell !== null ? hatch?.get(inspectCell) : undefined;
   const col = inspectCell !== null ? inspectCell % CAST_GRID : 0;
   const row = inspectCell !== null ? Math.floor(inspectCell / CAST_GRID) : 0;
@@ -125,7 +125,7 @@ export function Heatmap({
           <>
             <span>
               {pinnedCell !== null ? "PINNED " : ""}CELL ({col}, {row})
-              {cellZone ? ` · ${cellZone.toUpperCase()}` : ""} · {cellCount} {unitLabel}
+              {cellZone ? ` · ${cellZone}` : ""} · {cellCount} {unitLabel}
               {counts.total > 0 ? ` (${pct(cellCount / counts.total)})` : ""}
               {cellHatch !== undefined ? ` · 1 Hz ${pct(cellHatch)}` : ""}
             </span>

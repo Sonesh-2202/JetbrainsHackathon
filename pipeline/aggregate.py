@@ -42,8 +42,8 @@ from pipeline.replay import effective_events, game_id_of, plan_replay
 from pipeline.rounds import RoundBuilder, parse_time
 from pipeline.utility import Cast, FeedCast, feed_cast_from_event, join_casts
 
-# overhaul-a1: single-pass stream + handles, slugs, timing, economy, sites, patches.
-CODE_VERSION = "overhaul-a1"
+# overhaul-v2: patch-level utility/grids + config-gated round_refs for VOD drill-down.
+CODE_VERSION = "overhaul-v2"
 PARTIAL_KEYS = (
     "rounds",
     "rounds_by_rate",
@@ -70,6 +70,10 @@ PARTIAL_KEYS = (
     "patch_rounds",
     "patch_op_bought",
     "patch_class_rounds",
+    "patch_utility_rounds",
+    "patch_casts",
+    "patch_grid",
+    "round_refs",
     "grid",
     "landing",
     "landing_total",
@@ -164,6 +168,7 @@ def process_series(
     subject_teams: frozenset[str],
     valid_game_ids: set[str],
     game_info: dict[str, tuple[str, str]],
+    game_numbers: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Aggregate one series for the subject teams. Returns a JSON-able partial.
 
@@ -325,6 +330,12 @@ def process_series(
     op_holders: list[tuple[str, str, str, str]] = []  # team, map, side, player
     op_handoff_pickups: list[tuple[str, str, str, str]] = []  # team, map, side, player
     samples: list[_Sample] = []
+    ref_sets: dict[tuple[str, str], set[tuple[str, int, int]]] = defaultdict(set)
+    gnum_map = game_numbers or {}
+    game_order = {gid: i + 1 for i, gid in enumerate(sorted({r.game_id for r in complete}))}
+
+    def _game_num(gid: str) -> int:
+        return gnum_map.get(gid) or game_order.get(gid, 1)
 
     for r in complete:
         rkey = (r.game_id, r.number)
@@ -348,6 +359,10 @@ def process_series(
                     _bump(teams[team]["op_bought"], key)
                     if patch:
                         _bump(teams[team]["patch_op_bought"], f"{map_name}|{patch}|{side}")
+                    if thresholds.include_round_refs:
+                        ref_sets[(team, f"{map_name}|operator|{side}")].add(
+                            (series_id, _game_num(r.game_id), r.number)
+                        )
                     op_holders.append((team, map_name, side, holder))
                     _bump(teams[team]["op_win"], f"{key}|with_op|{'won' if won else 'lost'}")
                 else:
@@ -469,6 +484,7 @@ def process_series(
     rounds_seen_slug: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
     rounds_seen_player: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
     rounds_seen_patch_class: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
+    rounds_seen_patch_util: dict[tuple[str, str], set[tuple[str, int]]] = defaultdict(set)
     for cast in casts:
         team = cast.team_id or ""
         if team not in teams or cast.map_name is None or cast.side is None:
@@ -487,10 +503,18 @@ def process_series(
             rounds_seen_slug,
             rounds_seen_player,
             rounds_seen_patch_class,
+            rounds_seen_patch_util,
             team,
             rate,
             patch,
         )
+        if thresholds.include_round_refs:
+            agent = characters.get(cast.player_id or "", "unknown")
+            ref_tuple = (series_id, _game_num(cast.game_id), cast.round_number)
+            util_ref_key = f"{cast.map_name}|utility|{cast.side}|{agent}|{cast.ability_class}"
+            ref_sets[(team, util_ref_key)].add(ref_tuple)
+            if cast.ability_class == "placeable" and cast.time_in_round < 0:
+                ref_sets[(team, f"{cast.map_name}|timing|{cast.side}")].add(ref_tuple)
 
     for (team, key), round_keys in rounds_seen.items():
         if team in teams:
@@ -507,6 +531,18 @@ def process_series(
     for (team, key), round_keys in rounds_seen_patch_class.items():
         if team in teams:
             _bump(teams[team]["patch_class_rounds"], key, len(round_keys))
+    for (team, key), round_keys in rounds_seen_patch_util.items():
+        if team in teams:
+            _bump(teams[team]["patch_utility_rounds"], key, len(round_keys))
+    if thresholds.include_round_refs:
+        limit = thresholds.max_round_refs
+        for (team, key), tuples in ref_sets.items():
+            if team in teams:
+                ordered = sorted(tuples, key=lambda x: (int(x[0]), x[1], x[2]))[:limit]
+                teams[team]["round_refs"][key] = [
+                    {"series_id": sid, "game_number": gnum, "round_number": rnum}
+                    for sid, gnum, rnum in ordered
+                ]
 
     for team_data in teams.values():
         if player_names:
@@ -544,6 +580,7 @@ def _emit_cast(
     rounds_seen_slug: dict[tuple[str, str], set[tuple[str, int]]],
     rounds_seen_player: dict[tuple[str, str], set[tuple[str, int]]],
     rounds_seen_patch_class: dict[tuple[str, str], set[tuple[str, int]]],
+    rounds_seen_patch_util: dict[tuple[str, str], set[tuple[str, int]]],
     team: str,
     rate: str,
     patch: str,
@@ -587,9 +624,14 @@ def _emit_cast(
     rounds_seen_slug[(team, slug_base)].add(round_key)
     rounds_seen_player[(team, player_base)].add(round_key)
     if patch:
+        patch_util_key = f"{cast.map_name}|{patch}|{cast.side}|{agent}|{cast.ability_class}"
+        _bump(team_data["patch_casts"], patch_util_key)
+        if cell is not None:
+            _bump_cell(team_data["patch_grid"], f"{patch_util_key}|{window}", cell)
         rounds_seen_patch_class[
             (team, f"{cast.map_name}|{patch}|{cast.side}|{cast.ability_class}")
         ].add(round_key)
+        rounds_seen_patch_util[(team, patch_util_key)].add(round_key)
 
     reach = thresholds.landing_reach_units.get(cast.ability_class)
     art = artifacts.get(cast.map_name or "")

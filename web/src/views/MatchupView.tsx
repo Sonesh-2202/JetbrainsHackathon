@@ -214,6 +214,9 @@ export default function MatchupView({ teamAId, teamBId, map }: MatchupViewProps)
         <ToggleChip pressed={colourBlind} onPress={toggleCb}>
           Colour-blind ramp
         </ToggleChip>
+        <a className={`mono ${styles.openLink}`} href={`#/print/${teamAId}/vs/${teamBId}`}>
+          Print matchup dossier
+        </a>
       </div>
 
       <div className={styles.matchupGrid}>

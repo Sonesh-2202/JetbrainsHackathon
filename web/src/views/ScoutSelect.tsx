@@ -90,6 +90,9 @@ function Row({ t, hovered, onHover }: { t: IndexTeam; hovered: boolean; onHover:
           <a href={vsHref} className={`mono ${styles.actionLink}`}>
             Vs
           </a>
+          <a href={`#/print/${t.mode === "self" ? t.team_id : vsBase}/vs/${t.mode === "self" ? vsBase : t.team_id}`} className={`mono ${styles.actionLink}`}>
+            Vs Dossier
+          </a>
           <a href={printHref} className={`mono ${styles.actionLink}`}>
             Dossier
           </a>

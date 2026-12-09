@@ -29,6 +29,7 @@ const routes = [
   ["mirror", "#/app/mirror/79?map=lotus", 600],
   ["method", "#/method", 600],
   ["print", "#/print/52324", 600],
+  ["print-matchup", "#/print/79/vs/96", 600],
   ["styleguide", "#/styleguide", 600],
   ["credits", "#/credits", 600],
   ["briefing", "#/app/52324/briefing", 800],

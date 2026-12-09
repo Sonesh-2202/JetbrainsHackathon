@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { MapsFile, TeamFile } from "./data.ts";
-import { generateInsights } from "./insights.ts";
+import { generateInsights, generateInsightsForPatch } from "./insights.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(here, "..", "..", "public", "data");
@@ -86,5 +86,25 @@ test("op_impact and site_skew insights carry options and handles", (t) => {
   for (const item of siteSkews) {
     assert.ok(item.option && item.option.length > 0);
     assert.ok(item.count <= item.of);
+  }
+});
+
+test("roundRefs VOD drill-down and patch-scoped insights", (t) => {
+  const team = read<TeamFile>("teams/52324.json");
+  const maps = read<MapsFile>("maps.json");
+  if (!team || !maps) return t.skip("web/public/data not built");
+  const items = generateInsights(team, maps, 8);
+  const withRefs = items.filter((i) => i.roundRefs && i.roundRefs.length > 0);
+  assert.ok(withRefs.length > 0, "VOD roundRefs attached to top patterns when include_round_refs is true");
+  for (const item of withRefs) {
+    for (const ref of item.roundRefs ?? []) {
+      assert.ok(typeof ref.series_id === "string" && ref.series_id.length > 0);
+      assert.ok(ref.game_number >= 1 && ref.round_number >= 1);
+    }
+  }
+  const patches = team.coverage.patches;
+  if (patches.length > 0) {
+    const pItems = generateInsightsForPatch(team, maps, 8, patches[0]);
+    assert.ok(pItems.length > 0, "patch-scoped insights generated");
   }
 });

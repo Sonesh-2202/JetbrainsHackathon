@@ -2,7 +2,7 @@
 // Intervals are recomputed here with the same Wilson formula the pipeline uses, so the 1 Hz toggle
 // can change n and the interval together.
 import { countCells, type CellCounts } from "./casts.ts";
-import type { CellEntry, MapBody, MapGeo, RateCounts, Side, Site, TeamFile, UtilityRow } from "./data.ts";
+import type { CellEntry, MapBody, MapGeo, RateCounts, Side, Site, TeamFile, UtilityClassRow, UtilityRow } from "./data.ts";
 import { isLowSample, share, wilsonInterval } from "./stats.ts";
 
 export const WINDOWS = ["pre-round", "0-20s", "20-40s", "40s+"] as const;
@@ -234,6 +234,15 @@ export function siteNameForKey(geo: MapGeo | null | undefined, siteKey: string):
   return found ? siteLabel(found) : siteKey.toUpperCase().replace("-", " ");
 }
 
+/** Format a 24 x 24 zone label (`"site-2 near"`) with verified A/B/C callout when available. */
+export function zoneLabelText(geo: MapGeo | null | undefined, label: string): string {
+  if (!label) return "";
+  const [sitePart, band] = label.split(" ");
+  if (!sitePart.startsWith("site-")) return label.toUpperCase();
+  const siteText = siteNameForKey(geo, sitePart);
+  return band ? `${siteText} ${band.toUpperCase()}` : siteText;
+}
+
 /** Format seconds in round (including negative buy-phase offsets like `-6` -> `-0:06`). */
 export function formatSeconds(sec: number | null | undefined): string {
   if (sec === null || sec === undefined) return "n/a";
@@ -421,5 +430,296 @@ export function filteredRowView(
     wilson: [lo, hi],
     lowSample: isLowSample(of, lowSampleBelow),
   };
+}
+
+/** Sort VALORANT patch strings (`"10.07"`, `"11.00"`, `"12.11"`) ascending numerically. */
+export function sortPatches(patches: Iterable<string>): string[] {
+  const key = (p: string): [number, number] => {
+    const [maj, min] = p.split(".").map((n) => Number.parseInt(n, 10));
+    return [Number.isFinite(maj) ? maj : 0, Number.isFinite(min) ? min : 0];
+  };
+  return [...new Set(patches)].sort((a, b) => {
+    const [am, an] = key(a);
+    const [bm, bn] = key(b);
+    return am !== bm ? am - bm : an - bn;
+  });
+}
+
+export function patchesForMap(body: MapBody | null): string[] {
+  return sortPatches(Object.keys(body?.patches ?? {}));
+}
+
+/** Construct a MapBody scoped to a single patch (for patch-filtered heatmaps and insights). */
+export function bodyForPatch(
+  team: TeamFile,
+  map: string,
+  mode: RateMode,
+  patch: string | "all",
+  lowSampleBelow = 8,
+): MapBody | null {
+  const base = bodyFor(team, map, mode);
+  if (!base || patch === "all") return base;
+  const p = base.patches?.[patch];
+  if (!p) return null;
+  const roundsAtt = p.rounds.attacker ?? 0;
+  const roundsDef = p.rounds.defender ?? 0;
+  const rounds = { attacker: roundsAtt, defender: roundsDef };
+  const utilityByClass: UtilityClassRow[] = Object.entries(p.class_rounds).map(([k, roundsWith]) => {
+    const [s, cls] = k.split("|");
+    const side = (s === "attacker" ? "attacker" : "defender") as Side;
+    const avail = rounds[side];
+    return {
+      side,
+      class: cls,
+      rounds_with: roundsWith,
+      rounds_available: avail,
+      share: share(roundsWith, avail) ?? 0,
+      wilson: wilsonInterval(roundsWith, avail),
+      low_sample: isLowSample(avail, lowSampleBelow),
+    };
+  });
+  const operator: MapBody["operator"] = {};
+  for (const side of SIDES) {
+    const avail = rounds[side];
+    const bought = p.op_bought[side] ?? 0;
+    if (avail > 0) {
+      operator[side] = {
+        rounds: avail,
+        bought,
+        buy_rate: share(bought, avail) ?? 0,
+        wilson: wilsonInterval(bought, avail),
+        low_sample: isLowSample(avail, lowSampleBelow),
+        handoffs_in_round: 0,
+        handoffs_between_rounds: 0,
+        holders: [],
+      };
+    }
+  }
+  const grids = p.grids ?? {};
+  const casts = Object.values(grids).reduce(
+    (sum, entries) => sum + entries.reduce((s, [, n]) => s + n, 0),
+    0,
+  );
+  return {
+    rounds,
+    utility: p.utility ?? [],
+    utility_by_class: utilityByClass,
+    grids,
+    landing_estimate: {},
+    operator,
+    hold_grids: {},
+    hold_mode: {},
+    casts,
+    rate_counts: {
+      casts: zeroRates(),
+      casts_by_side: { attacker: zeroRates(), defender: zeroRates() },
+      rounds: { attacker: zeroRates(), defender: zeroRates() },
+    },
+  };
+}
+
+/** Evidence row supporting optional patch filtering alongside agent/class/slug/player filters. */
+export function patchRowView(
+  team: TeamFile,
+  map: string,
+  mode: RateMode,
+  patch: string | "all",
+  side: Side,
+  agent: string | null,
+  cls: string,
+  slug: string | null,
+  player: string | null,
+  lowSampleBelow: number,
+  semiSlugs: readonly string[] = [],
+): RowView {
+  if (patch === "all") {
+    return filteredRowView(team, map, mode, side, agent, cls, slug, player, lowSampleBelow, semiSlugs);
+  }
+  const pBody = bodyForPatch(team, map, mode, patch, lowSampleBelow);
+  const onePatch = mode === "all" ? bodyForPatch(team, map, "all", patch, lowSampleBelow) : null;
+  const oneRaw = mode === "all" ? team.by_rate["1hz"].maps[map]?.patches?.[patch] : undefined;
+  const of = pBody?.rounds[side] ?? 0;
+  const oneHzOf = oneRaw?.rounds[side] ?? 0;
+  let count = 0;
+  let casts = 0;
+  let oneHz = 0;
+  if (pBody) {
+    if (agent === null) {
+      const cRow = pBody.utility_by_class.find((r) => r.side === side && r.class === cls);
+      count = cRow?.rounds_with ?? 0;
+      casts = pBody.utility.filter((r) => r.side === side && r.class === cls).reduce((s, r) => s + r.casts, 0);
+      oneHz = oneRaw?.class_rounds[`${side}|${cls}`] ?? 0;
+    } else {
+      const aRow = pBody.utility.find((r) => r.side === side && r.agent === agent && r.class === cls);
+      count = aRow?.rounds_with ?? 0;
+      casts = aRow?.casts ?? 0;
+      const oneRow = oneRaw?.utility?.find((r) => r.side === side && r.agent === agent && r.class === cls);
+      oneHz = oneRow?.rounds_with ?? 0;
+    }
+  }
+  if (!onePatch && mode === "all") {
+    oneHz = 0;
+  }
+  return {
+    count,
+    of,
+    casts,
+    oneHz,
+    oneHzOf,
+    share: share(count, of),
+    wilson: wilsonInterval(count, of),
+    lowSample: isLowSample(of, lowSampleBelow),
+  };
+}
+
+export interface MetaShiftRow {
+  side: Side;
+  label: string;
+  agent: string | null;
+  cls: string;
+  baseCount: number;
+  baseOf: number;
+  baseShare: number;
+  baseWilson: readonly [number, number];
+  targetCount: number;
+  targetOf: number;
+  targetShare: number;
+  targetWilson: readonly [number, number];
+  deltaPp: number;
+  lowSample: boolean;
+}
+
+/** Compare two patches (e.g. earliest vs latest) across utility setups and Operator buy rates. */
+export function metaShiftDeltas(
+  body: MapBody,
+  basePatch: string,
+  targetPatch: string,
+  lowSampleBelow: number,
+): MetaShiftRow[] {
+  const base = body.patches?.[basePatch];
+  const target = body.patches?.[targetPatch];
+  if (!base || !target || basePatch === targetPatch) return [];
+
+  const rows: MetaShiftRow[] = [];
+  const keys = new Set<string>();
+  const baseMap = new Map<string, UtilityRow>();
+  const targetMap = new Map<string, UtilityRow>();
+  for (const r of base.utility ?? []) {
+    const k = `${r.side}|${r.agent}|${r.class}`;
+    keys.add(k);
+    baseMap.set(k, r);
+  }
+  for (const r of target.utility ?? []) {
+    const k = `${r.side}|${r.agent}|${r.class}`;
+    keys.add(k);
+    targetMap.set(k, r);
+  }
+  for (const k of keys) {
+    const [s, agent, cls] = k.split("|");
+    if (cls === "other" || cls === "ultimate") continue;
+    const side = (s === "attacker" ? "attacker" : "defender") as Side;
+    const baseOf = base.rounds[side] ?? 0;
+    const targetOf = target.rounds[side] ?? 0;
+    if (baseOf <= 0 || targetOf <= 0) continue;
+    const bCount = baseMap.get(k)?.rounds_with ?? 0;
+    const tCount = targetMap.get(k)?.rounds_with ?? 0;
+    const bShare = bCount / baseOf;
+    const tShare = tCount / targetOf;
+    rows.push({
+      side,
+      label: `${agent.toUpperCase()} ${cls}`,
+      agent,
+      cls,
+      baseCount: bCount,
+      baseOf,
+      baseShare: bShare,
+      baseWilson: wilsonInterval(bCount, baseOf),
+      targetCount: tCount,
+      targetOf,
+      targetShare: tShare,
+      targetWilson: wilsonInterval(tCount, targetOf),
+      deltaPp: tShare - bShare,
+      lowSample: baseOf < lowSampleBelow || targetOf < lowSampleBelow,
+    });
+  }
+  for (const side of SIDES) {
+    const baseOf = base.rounds[side] ?? 0;
+    const targetOf = target.rounds[side] ?? 0;
+    if (baseOf <= 0 || targetOf <= 0) continue;
+    const bCount = base.op_bought[side] ?? 0;
+    const tCount = target.op_bought[side] ?? 0;
+    if (bCount === 0 && tCount === 0) continue;
+    const bShare = bCount / baseOf;
+    const tShare = tCount / targetOf;
+    rows.push({
+      side,
+      label: "Operator buy rate",
+      agent: null,
+      cls: "operator",
+      baseCount: bCount,
+      baseOf,
+      baseShare: bShare,
+      baseWilson: wilsonInterval(bCount, baseOf),
+      targetCount: tCount,
+      targetOf,
+      targetShare: tShare,
+      targetWilson: wilsonInterval(tCount, targetOf),
+      deltaPp: tShare - bShare,
+      lowSample: baseOf < lowSampleBelow || targetOf < lowSampleBelow,
+    });
+  }
+  return rows.sort((a, b) => {
+    if (a.lowSample !== b.lowSample) return a.lowSample ? 1 : -1;
+    return Math.abs(b.deltaPp) - Math.abs(a.deltaPp);
+  });
+}
+
+export interface PlayerHabit {
+  player: string;
+  handle: string;
+  map: string;
+  side: Side;
+  agent: string;
+  cls: string;
+  roundsWith: number;
+  roundsAvailable: number;
+  casts: number;
+  share: number;
+  wilson: readonly [number, number];
+  score: number;
+  lowSample: boolean;
+}
+
+/** Rank top per-player signature utility habits (excluding generic other/ultimate noise). */
+export function playerSignatureHabits(team: TeamFile, mapFilter: string | "all", minN: number): PlayerHabit[] {
+  const habits: PlayerHabit[] = [];
+  const coreClasses = new Set(["placeable", "recon", "smoke", "flash"]);
+  for (const [map, body] of Object.entries(team.maps)) {
+    if (mapFilter !== "all" && map !== mapFilter) continue;
+    for (const row of body.utility_by_player ?? []) {
+      if (!coreClasses.has(row.class) || row.rounds_with <= 0 || row.rounds_available <= 0) continue;
+      const w = wilsonInterval(row.rounds_with, row.rounds_available);
+      habits.push({
+        player: row.player,
+        handle: playerLabel(team, row.player),
+        map,
+        side: row.side,
+        agent: row.agent,
+        cls: row.class,
+        roundsWith: row.rounds_with,
+        roundsAvailable: row.rounds_available,
+        casts: row.casts,
+        share: row.rounds_with / row.rounds_available,
+        wilson: w,
+        score: w[0],
+        lowSample: row.rounds_available < minN,
+      });
+    }
+  }
+  return habits.sort((a, b) => {
+    if (a.lowSample !== b.lowSample) return a.lowSample ? 1 : -1;
+    if (b.score !== a.score) return b.score - a.score;
+    return b.casts - a.casts;
+  });
 }
 

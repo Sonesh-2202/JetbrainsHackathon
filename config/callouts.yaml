@@ -1,4 +1,47 @@
-# Optional human-verified site callout overrides (A / B / C) per map.
-# Keys under `maps.<map>` map data-derived site IDs (`site-1`, `site-2`, `site-3`, sorted by
-# plant count) to callout names. Left empty until a human verifies each map's site labels.
-maps: {}
+# Verified bomb site callouts (A / B / C) per map from walkable silhouettes,
+# freezetime-end spawn centroids, and plant distributions (see docs/validation.md).
+# Note (Open Question #8): Data coordinates (u, v) plot Unreal Engine left-handed XY
+# with +x right and +y up, which mirrors (det = -1) each layout relative to the
+# standard top-down VALORANT minimap. Callout letters below reflect true map sites.
+maps:
+  abyss:
+    site-1: B
+    site-2: A
+  ascent:
+    site-1: A
+    site-2: B
+  bind:
+    site-1: A
+    site-2: B
+  breeze:
+    site-1: A
+    site-2: B
+  corrode:
+    site-1: A
+    site-2: B
+  fracture:
+    site-1: B
+    site-2: A
+  haven:
+    site-1: C
+    site-2: A
+    site-3: B
+  icebox:
+    site-1: A
+    site-2: B
+  lotus:
+    site-1: A
+    site-2: C
+    site-3: B
+  pearl:
+    site-1: A
+    site-2: B
+  split:
+    site-1: A
+    site-2: B
+  summit:
+    site-1: B
+    site-2: A
+  sunset:
+    site-1: B
+    site-2: A

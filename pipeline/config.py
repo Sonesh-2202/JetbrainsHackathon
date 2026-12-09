@@ -30,6 +30,8 @@ class Thresholds:
     landing_reach_units: dict[str, float] = field(default_factory=dict)
     eco_max_loadout: int = 8000
     half_max_loadout: int = 17000
+    include_round_refs: bool = False
+    max_round_refs: int = 12
 
 
 def _section(config: dict[str, Any], name: str) -> dict[str, Any]:
@@ -47,6 +49,7 @@ def parse_thresholds(config: dict[str, Any]) -> Thresholds:
     landing = _section(config, "landing")
     sampling = _section(config, "sampling")
     economy = config.get("economy") or {}
+    export_cfg = config.get("export") or {}
     edges = tuple(float(e) for e in windows["window_edges"])
     if list(edges) != sorted(edges) or len(edges) != 2:
         raise ValueError("window_edges must be two ascending numbers, e.g. [20, 40]")
@@ -75,6 +78,8 @@ def parse_thresholds(config: dict[str, Any]) -> Thresholds:
         landing_reach_units={str(k): float(v) for k, v in landing["reach_units"].items()},
         eco_max_loadout=eco_max,
         half_max_loadout=half_max,
+        include_round_refs=bool(export_cfg.get("include_round_refs", False)),
+        max_round_refs=max(1, int(export_cfg.get("max_round_refs", 12))),
     )
 
 

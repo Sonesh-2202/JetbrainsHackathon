@@ -88,6 +88,13 @@ def flatten_counts(maps: dict[str, Any]) -> dict[str, int]:
                 out[f"{base}|patches|{patch}|op_bought|{side}"] = n
             for key, n in p_block.get("class_rounds", {}).items():
                 out[f"{base}|patches|{patch}|class_rounds|{key}"] = n
+            for row in p_block.get("utility", []):
+                key = f"{base}|patches|{patch}|utility|{row['side']}|{row['agent']}|{row['class']}"
+                out[f"{key}|rounds_with"] = row["rounds_with"]
+                out[f"{key}|casts"] = row["casts"]
+            for rest, pairs in p_block.get("grids", {}).items():
+                for cell, n in pairs:
+                    out[f"{base}|patches|{patch}|grids|{rest}|cell{cell}"] = n
         for side, op in block.get("operator", {}).items():
             for field in OPERATOR_FIELDS:
                 out[f"{base}|operator|{side}|{field}"] = op[field]
@@ -132,6 +139,11 @@ def denominator_errors(maps: dict[str, Any], label: str) -> list[str]:
         for side, op in block.get("operator", {}).items():
             if op["rounds"] != rounds.get(side, 0):
                 errors.append(f"{label} {map_name} operator {side} rounds")
+        for patch, p_block in block.get("patches", {}).items():
+            p_rounds = p_block.get("rounds", {})
+            for row in p_block.get("utility", []):
+                if row["rounds_available"] != p_rounds.get(row["side"], 0):
+                    errors.append(f"{label} {map_name} patch {patch} utility {row['side']}")
     return errors
 
 

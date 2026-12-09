@@ -4,6 +4,7 @@ import { Skeleton } from "./components/States";
 import viewStyles from "./views/Views.module.css";
 import { loadTeam } from "./lib/loader";
 import type { TeamFile } from "./lib/data";
+import { getLastTarget, setLastTarget } from "./lib/prefs";
 import { mapsByRounds } from "./lib/selectors";
 import { useAsync } from "./lib/useAsync";
 import { navigate, parseHash, setQuery, useRoute, type Route } from "./router";
@@ -16,6 +17,7 @@ const MethodView = lazy(() => import("./views/MethodView"));
 const BriefingView = lazy(() => import("./views/BriefingView"));
 const MatchupView = lazy(() => import("./views/MatchupView"));
 const PrintView = lazy(() => import("./views/PrintView"));
+const PrintMatchupView = lazy(() => import("./views/PrintMatchupView"));
 const StyleguideView = lazy(() => import("./views/StyleguideView"));
 const CreditsView = lazy(() => import("./views/CreditsView"));
 
@@ -31,6 +33,7 @@ type Screen =
   | { kind: "mirror"; team: string; map: string | null }
   | { kind: "method" }
   | { kind: "print"; team: string }
+  | { kind: "printMatchup"; teamA: string; teamB: string }
   | { kind: "styleguide" }
   | { kind: "credits" }
   | { kind: "notfound" };
@@ -52,6 +55,9 @@ export function resolve(route: Route): Screen {
     return { kind: p[3], team: p[1], map: p[2] };
   }
   if (p[0] === "method" && p.length === 1) return { kind: "method" };
+  if (p[0] === "print" && p.length === 4 && p[2] === "vs") {
+    return { kind: "printMatchup", teamA: p[1], teamB: p[3] };
+  }
   if (p[0] === "print" && p.length === 2) return { kind: "print", team: p[1] };
   if (p[0] === "styleguide" && p.length === 1) return { kind: "styleguide" };
   if (p[0] === "credits" && p.length === 1) return { kind: "credits" };
@@ -75,9 +81,13 @@ function useShortcuts(screen: Screen, route: Route): void {
       const k = e.key;
       const inApp = screen.kind === "utility" || screen.kind === "operator";
       if (k === "1") navigate("#/app");
-      else if (k === "2" && inApp) navigate(`#/app/${(screen as { team: string }).team}/${(screen as { map: string }).map}/utility`);
-      else if (k === "3" && inApp) navigate(`#/app/${(screen as { team: string }).team}/${(screen as { map: string }).map}/operator`);
-      else if (k === "4") navigate(`#/app/mirror/${SELF_TEAMS[0]}`);
+      else if (k === "2") {
+        const target = inApp ? { team: (screen as { team: string }).team, map: (screen as { map: string }).map } : getLastTarget();
+        navigate(`#/app/${target.team}/${target.map}/utility`);
+      } else if (k === "3") {
+        const target = inApp ? { team: (screen as { team: string }).team, map: (screen as { map: string }).map } : getLastTarget();
+        navigate(`#/app/${target.team}/${target.map}/operator`);
+      } else if (k === "4") navigate(`#/app/mirror/${SELF_TEAMS[0]}`);
       else if (k === "5") navigate("#/method");
       else if (k === "6") {
         const opp = inApp ? (screen as { team: string }).team : "96";
@@ -137,6 +147,24 @@ export default function App() {
   );
   const loadedTeam = shellTeam.status === "ready" ? shellTeam.data : null;
 
+  const teamId =
+    screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror"
+      ? screen.team
+      : screen.kind === "matchup"
+        ? screen.teamB
+        : null;
+  const mapName = screen.kind === "utility" || screen.kind === "operator" || screen.kind === "matchup" ? screen.map : null;
+  const resolvedMap =
+    screen.kind === "mirror"
+      ? (screen.map ?? (loadedTeam ? (mapsByRounds(loadedTeam)[0] ?? null) : null))
+      : mapName;
+
+  useEffect(() => {
+    if (teamId && resolvedMap) {
+      setLastTarget(teamId, resolvedMap);
+    }
+  }, [teamId, resolvedMap]);
+
   if (screen.kind === "landing") {
     return <LandingView />;
   }
@@ -153,6 +181,13 @@ export default function App() {
     return (
       <Suspense fallback={<Loading />}>
         <PrintView teamId={screen.team} />
+      </Suspense>
+    );
+  }
+  if (screen.kind === "printMatchup") {
+    return (
+      <Suspense fallback={<Loading />}>
+        <PrintMatchupView teamAId={screen.teamA} teamBId={screen.teamB} />
       </Suspense>
     );
   }
@@ -184,14 +219,7 @@ export default function App() {
     screen.kind === "method"
       ? screen.kind
       : null;
-  const teamId =
-    screen.kind === "utility" || screen.kind === "operator" || screen.kind === "mirror"
-      ? screen.team
-      : screen.kind === "matchup"
-        ? screen.teamB
-        : null;
   // The briefing screen returns above. This keeps the screen union exhaustive for the code below.
-  const mapName = screen.kind === "utility" || screen.kind === "operator" || screen.kind === "matchup" ? screen.map : null;
 
   let body;
   if (screen.kind === "scout") body = <ScoutSelect />;
@@ -201,11 +229,6 @@ export default function App() {
   else if (screen.kind === "mirror") body = <UtilityView teamId={screen.team} map={screen.map} mirror />;
   else if (screen.kind === "method") body = <MethodView />;
   else body = <p className="mono">Nothing at this address. Try the scout select (1).</p>;
-
-  const resolvedMap =
-    screen.kind === "mirror"
-      ? (screen.map ?? (loadedTeam ? (mapsByRounds(loadedTeam)[0] ?? null) : null))
-      : mapName;
 
   return (
     <Shell

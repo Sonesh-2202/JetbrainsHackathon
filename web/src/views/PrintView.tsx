@@ -207,7 +207,10 @@ export default function PrintView({ teamId }: { teamId: string }) {
           Built for the Cloud9 x JetBrains Sky&apos;s The Limit Hackathon 2026. Match data provided by GRID. VALORANT and
           League of Legends are trademarks of Riot Games, Inc. This project is not endorsed by Riot Games.
         </p>
-        <p>Orientation: data axes, not checked against the in-game minimap. Sites are numbered by plant count unless mapped in callouts.</p>
+        <p>
+          Data coordinates (u, v) are mirrored (det = -1) vs. the in-game minimap; site callouts A / B / C are verified
+          per map.
+        </p>
       </footer>
     </div>
   );

@@ -6,8 +6,8 @@
 // are kept and flagged, and they are ranked after the others.
 //
 // Anti-strat items are options to test, never guarantees. Each one names the reason it may not hold.
-import type { MapBody, MapsFile, Side, TeamFile } from "./data.ts";
-import { playerLabel, siteNameForKey } from "./selectors.ts";
+import type { MapBody, MapsFile, RoundRef, Side, TeamFile } from "./data.ts";
+import { bodyForPatch, playerLabel, siteLabel, siteNameForKey } from "./selectors.ts";
 import { wilsonInterval } from "./stats.ts";
 
 export type InsightKind =
@@ -39,6 +39,8 @@ export interface Insight {
   option?: string;
   /** Where the numbers come from in the export. */
   source: string;
+  /** Optional compact VOD round references ({series_id, game_number, round_number}), config-gated. */
+  roundRefs?: RoundRef[];
 }
 
 const SIDE_WORD: Record<Side, string> = { attacker: "attack", defender: "defense" };
@@ -110,6 +112,7 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
             of: row.rounds_available,
             caveat: "One player's habit on one map. Check the next rounds before planning around it.",
             source: `teams/${prefix}.json maps.${map}.utility`,
+            roundRefs: body.round_refs?.[`utility|${side}|${row.agent}|${row.class}`],
           },
           minN,
         );
@@ -138,6 +141,7 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
             caveat: `Buy-phase placement follows the economy. A round with a different buy changes it.${medianText}`,
             option: "Expect utility before the live start. Hold the first 20 seconds for information before committing into the area it covers.",
             source: `teams/${prefix}.json maps.${map}.grids (placeable, by window)`,
+            roundRefs: body.round_refs?.[`timing|${side}`],
           },
           minN,
         );
@@ -183,6 +187,7 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
             caveat: "Buy rate depends on the economy and on which rounds were sampled.",
             option: "If the Operator holder is known, check the rounds where they bought it before reading the first contact.",
             source: `teams/${prefix}.json maps.${map}.operator.${side}`,
+            roundRefs: body.round_refs?.[`operator|${side}`],
           },
           minN,
         );
@@ -310,7 +315,7 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
               kind: "avoided",
               map,
               side,
-              headline: `No ${sideWord} casts in ${empty} of ${labelled} near or mid cells around SITE ${site.number} on ${map}.`,
+              headline: `No ${sideWord} casts in ${empty} of ${labelled} near or mid cells around ${siteLabel(site)} on ${map}.`,
               count: empty,
               of: labelled,
               caveat: "A missing cast can mean the cell is unused, or that no sample reached it. Check the coverage line first.",
@@ -325,6 +330,24 @@ export function generateInsights(team: TeamFile, maps: MapsFile, minN: number): 
     }
   }
   return dedupe(rank(out));
+}
+
+/** Generate insights scoped to a specific patch (or all patches when `patch === "all"`). */
+export function generateInsightsForPatch(
+  team: TeamFile,
+  maps: MapsFile,
+  minN: number,
+  patch: string | "all",
+): Insight[] {
+  if (patch === "all") return generateInsights(team, maps, minN);
+  const patchedMaps: Record<string, MapBody> = {};
+  for (const mapName of Object.keys(team.maps)) {
+    const pBody = bodyForPatch(team, mapName, "all", patch, minN);
+    if (pBody && pBody.rounds.attacker + pBody.rounds.defender > 0) {
+      patchedMaps[mapName] = pBody;
+    }
+  }
+  return generateInsights({ ...team, maps: patchedMaps }, maps, minN);
 }
 
 /** Remove duplicate insights sharing the same id or identical scoped claim. */

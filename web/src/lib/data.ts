@@ -88,6 +88,14 @@ export interface PatchSummary {
   rounds: Partial<Record<Side, number>>;
   op_bought: Partial<Record<Side, number>>;
   class_rounds: Record<string, number>;
+  utility?: UtilityRow[];
+  grids?: Record<string, CellEntry[]>;
+}
+
+export interface RoundRef {
+  series_id: string;
+  game_number: number;
+  round_number: number;
 }
 
 export interface OperatorImpact {
@@ -161,6 +169,7 @@ export interface MapBody {
   hold_grids: Record<string, CellEntry[]>;
   hold_mode: Record<string, HoldMode>;
   hold_by_site?: Record<string, HoldSiteMode>;
+  round_refs?: Record<string, RoundRef[]>;
   casts: number;
   rate_counts: {
     casts: RateCounts;
@@ -250,6 +259,8 @@ export interface IndexFile {
     rate_threshold_ms: number;
     validation_min_casts: number;
     landing_reach_units: Record<string, number>;
+    include_round_refs?: boolean;
+    max_round_refs?: number;
   };
   teams: {
     team_id: string;

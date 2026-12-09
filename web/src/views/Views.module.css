@@ -426,6 +426,9 @@
   .print .tableWrap {
     overflow: visible;
   }
+  .noPrint {
+    display: none !important;
+  }
   :global(body) {
     background: #fff !important;
     color: #050911 !important;
@@ -523,4 +526,34 @@
   .printGrid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.printActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.printButton {
+  padding: 6px 12px;
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+  background: var(--ink-950);
+  border: 1px solid var(--ink-950);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.printLink {
+  font-size: var(--fs-micro);
+  color: var(--ink-950);
+  text-decoration: underline;
+}
+
+.metaShiftBox {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--rule);
 }

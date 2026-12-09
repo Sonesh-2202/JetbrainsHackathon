@@ -117,6 +117,45 @@
   color: var(--signal);
 }
 
+.vodDetails {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-2);
+}
+
+.vodSummary {
+  font-size: var(--fs-micro);
+  color: var(--bone-100);
+  cursor: pointer;
+}
+
+.vodList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-micro);
+  color: var(--bone-400);
+}
+
+.vodTag {
+  padding: 2px 6px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--ink-950);
+  color: var(--bone-100);
+}
+
+.deltaPos {
+  color: var(--signal);
+}
+
+.deltaNeg {
+  color: var(--caution);
+}
+
 .lowList {
   margin: 0;
   padding: 0;

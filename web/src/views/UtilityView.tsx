@@ -14,12 +14,15 @@ import {
   agentsFor,
   binSizeMetres,
   bodyFor,
+  bodyForPatch,
   classesFor,
   filteredCellCounts,
   filteredOneHzCellShare,
-  filteredRowView,
   formatSeconds,
   mapsByRounds,
+  metaShiftDeltas,
+  patchesForMap,
+  patchRowView,
   playerLabel,
   playersFor,
   SIDE_LABEL,
@@ -103,6 +106,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
   const clsParam = q.get("class") ?? "placeable";
   const slugParam = q.get("ability") ?? "all";
   const playerParam = q.get("player") ?? "all";
+  const patchParam = q.get("patch") ?? "all";
   const windowParam = q.get("window");
   const windowFilter: WindowFilter = (WINDOWS as readonly string[]).includes(windowParam ?? "")
     ? (windowParam as WindowFilter)
@@ -172,7 +176,11 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
   };
 
   const mode = excluded ? "excl1hz" : "all";
-  const body = bodyFor(t, map, mode) as MapBody | null;
+  const rawBody = bodyFor(t, map, mode) as MapBody | null;
+  const mapPatches = patchesForMap(rawBody);
+  const activePatch = patchParam !== "all" && mapPatches.includes(patchParam) ? patchParam : "all";
+  const isPatched = activePatch !== "all";
+  const body = (isPatched ? bodyForPatch(t, map, mode, activePatch) : rawBody) as MapBody | null;
   const lowSampleBelow = index.status === "ready" ? index.data.thresholds.low_sample_rounds : 8;
   const reach = index.status === "ready" ? index.data.thresholds.landing_reach_units : {};
   const semiSlugs = index.status === "ready" ? (index.data.semi_placeable ?? ["nanoswarm", "poison-cloud"]) : ["nanoswarm", "poison-cloud"];
@@ -204,7 +212,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
       <ToggleChip pressed={excluded} onPress={toggleExcl}>
         Exclude 1 Hz data
       </ToggleChip>
-      <ToggleChip pressed={estimate} onPress={() => setQuery({ view: estimate ? null : "estimate" })}>
+      <ToggleChip pressed={estimate && !isPatched} onPress={() => setQuery({ view: estimate ? null : "estimate" })} disabled={isPatched}>
         Estimated landing (ESTIMATE)
       </ToggleChip>
       <ToggleChip pressed={scale === "linear"} onPress={() => setQuery({ scale: scale === "linear" ? null : "linear" })}>
@@ -216,11 +224,32 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
       <ToggleChip pressed={colourBlind} onPress={toggleCb}>
         Colour-blind ramp
       </ToggleChip>
-      <ToggleChip pressed={hatchOn} onPress={() => setQuery({ hatch: hatchOn ? null : "1" })} disabled={excluded || estimate}>
+      <ToggleChip pressed={hatchOn && !isPatched} onPress={() => setQuery({ hatch: hatchOn ? null : "1" })} disabled={excluded || estimate || isPatched}>
         1 Hz hatching layer
       </ToggleChip>
     </div>
   );
+
+  const patchStrip = mapPatches.length > 0 ? (
+    <div className={styles.controls} role="group" aria-label="Patch filter">
+      <ToggleChip pressed={activePatch === "all"} onPress={() => setQuery({ patch: null })}>
+        All patches ({mapPatches.length})
+      </ToggleChip>
+      {mapPatches.map((p) => {
+        const d = rawBody?.patches?.[p];
+        const rds = (d?.rounds.attacker ?? 0) + (d?.rounds.defender ?? 0);
+        return (
+          <ToggleChip
+            key={p}
+            pressed={activePatch === p}
+            onPress={() => setQuery({ patch: activePatch === p ? null : p, ability: null, player: null })}
+          >
+            {p} ({rds} rds)
+          </ToggleChip>
+        );
+      })}
+    </div>
+  ) : null;
 
   if (!body) {
     return (
@@ -233,6 +262,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
         </header>
         {mapStrip}
         {toggles}
+        {patchStrip}
         <EmptyState title="No rounds are left after excluding 1 Hz data on this map">
           <p>
             Every complete round on this map comes from a 1 Hz series. Turn <strong>Exclude 1 Hz data</strong> off to
@@ -245,29 +275,31 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
 
   const agents = agentsFor(body, side);
   const baseClasses = classesFor(body, side);
-  const hasSemi = slugsFor(body, side, null, "semi-placeable", semiSlugs).length > 0;
+  const hasSemi = !isPatched && slugsFor(body, side, null, "semi-placeable", semiSlugs).length > 0;
   const classes = hasSemi ? [...baseClasses, "semi-placeable"] : baseClasses;
   const agent = agentParam !== "all" && agents.includes(agentParam) ? agentParam : null;
   const cls = classes.includes(clsParam) ? clsParam : (classes[0] ?? "placeable");
-  const slugs = slugsFor(body, side, agent, cls, semiSlugs);
+  const slugs = isPatched ? [] : slugsFor(body, side, agent, cls, semiSlugs);
   const slug = slugParam !== "all" && slugs.includes(slugParam) ? slugParam : null;
-  const players = playersFor(body, side, agent, cls);
+  const players = isPatched ? [] : playersFor(body, side, agent, cls);
   const player = playerParam !== "all" && players.includes(playerParam) ? playerParam : null;
 
+  const effectiveEstimate = estimate && !isPatched;
   const filterOpts = { agent, cls, slug, player, window: windowFilter, semiSlugs };
-  const row = filteredRowView(t, map, mode, side, agent, cls, slug, player, lowSampleBelow, semiSlugs);
-  const counts = filteredCellCounts(body, estimate ? "landing" : "cast", side, filterOpts);
-  const hatch = hatchOn && !excluded && !estimate ? filteredOneHzCellShare(t, map, side, filterOpts) : null;
+  const row = patchRowView(t, map, mode, activePatch, side, agent, cls, slug, player, lowSampleBelow, semiSlugs);
+  const counts = filteredCellCounts(body, effectiveEstimate ? "landing" : "cast", side, filterOpts);
+  const hatch = hatchOn && !excluded && !effectiveEstimate && !isPatched ? filteredOneHzCellShare(t, map, side, filterOpts) : null;
   const totals = windowTotals(body, side, agent, cls === "semi-placeable" ? null : cls);
   const bin = binSizeMetres(geo, CAST_GRID);
   const agentLabel = agent ? agent.toUpperCase() : "ALL AGENTS";
   const playerTag = player ? ` · ${playerLabel(t, player)}` : "";
   const slugTag = slug ? ` · ${slug}` : "";
-  const selectionLabel = `${agentLabel}${playerTag} · ${CLASS_LABEL[cls] ?? cls}${slugTag}`;
+  const patchTag = isPatched ? ` · PATCH ${activePatch}` : "";
+  const selectionLabel = `${agentLabel}${playerTag} · ${CLASS_LABEL[cls] ?? cls}${slugTag}${patchTag}`;
   const winLabel = windowFilter === "all" ? "all windows" : windowFilter;
   const summary =
     `${t.name}, ${map}, ${SIDE_LABEL[side]}, ${selectionLabel}, ${winLabel}: ` +
-    `${counts.total} ${estimate ? "estimated landings" : "casts"} in ${counts.cells.size} of 576 cells. ` +
+    `${counts.total} ${effectiveEstimate ? "estimated landings" : "casts"} in ${counts.cells.size} of 576 cells. ` +
     `Hottest cell ${counts.max}.`;
 
   const insightRows = body.utility
@@ -275,9 +307,13 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
     .sort((a, b) => b.rounds_with - a.rounds_with)
     .slice(0, 10);
   const reachUnits = reach[cls];
-  const timing = body.timing_stats?.[`${side}|${cls}`];
-  const patchList = Object.entries(body.patches ?? {}).sort((a, b) => b[0].localeCompare(a[0]));
-  const plantSites = side === "attacker" ? (body.plant_sites ?? []) : [];
+  const timing = rawBody?.timing_stats?.[`${side}|${cls}`];
+  const patchList = Object.entries(rawBody?.patches ?? {}).sort((a, b) => b[0].localeCompare(a[0]));
+  const plantSites = side === "attacker" ? (rawBody?.plant_sites ?? []) : [];
+  const metaShifts =
+    rawBody && mapPatches.length >= 2
+      ? metaShiftDeltas(rawBody, mapPatches[0], mapPatches[mapPatches.length - 1], lowSampleBelow).slice(0, 6)
+      : [];
 
   return (
     <div className={`${styles.page} ${mirror ? styles.sky : ""}`}>
@@ -286,7 +322,8 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
           {t.name} · {map} · {SIDE_LABEL[side]}
         </h1>
         <p className={`mono ${styles.lede}`}>
-          {fmtInt(body.rounds[side])} complete {SIDE_LABEL[side].toLowerCase()} rounds on {map}.{" "}
+          {fmtInt(body.rounds[side])} complete {SIDE_LABEL[side].toLowerCase()} rounds on {map}
+          {isPatched ? ` on patch ${activePatch}` : ""}.{" "}
           {excluded ? "1 Hz data is excluded: every count and interval below uses 5 Hz and unknown series only." : ""}
         </p>
         {mirror ? (
@@ -296,15 +333,16 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
 
       {mapStrip}
       {toggles}
+      {patchStrip}
 
       <div className={styles.split}>
         <section className={styles.mapPanel} aria-labelledby="map-heading">
           <div className={styles.mapHead}>
             <h2 id="map-heading" className="label">
-              {estimate ? "Estimated landing · ESTIMATE" : "Cast position · primary view"}
+              {effectiveEstimate ? "Estimated landing · ESTIMATE" : "Cast position · primary view"}
             </h2>
             <p className={`mono ${styles.tag}`}>
-              {selectionLabel} · {counts.total} {estimate ? "landings" : "casts"}
+              {selectionLabel} · {counts.total} {effectiveEstimate ? "landings" : "casts"}
             </p>
           </div>
 
@@ -331,12 +369,12 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
           />
 
           <p className={`mono ${styles.caption}`}>
-            Concentration: {fmtInt(counts.max)} of {fmtInt(counts.total)} {estimate ? "landings" : "casts"} in one cell
+            Concentration: {fmtInt(counts.max)} of {fmtInt(counts.total)} {effectiveEstimate ? "landings" : "casts"} in one cell
             {counts.total > 0 ? ` (${pct(counts.max / counts.total)})` : ""}.{" "}
             {smooth ? "Smoothed for display only. Counts are unchanged." : ""}{" "}
             {hatch ? "Hatching: share of the cell's casts from 1 Hz series." : ""}
           </p>
-          {estimate ? (
+          {effectiveEstimate ? (
             <p className={`mono ${styles.caption}`}>
               Estimate: landing points use an assumed reach, not measured data. Reach for {CLASS_LABEL[cls] ?? cls}:{" "}
               {reachUnits ? `${fmtInt(reachUnits)} units (assumed)` : "none, placeables are placed where cast"}.
@@ -359,8 +397,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
             </p>
           ) : null}
           <p className={`mono ${styles.caption}`}>
-            Sites are numbered by plant count unless mapped in callouts. Orientation: data axes, not checked against the
-            in-game minimap.
+            Sites labeled A / B / C per map. Data axes are mirrored (det = -1) vs. the in-game minimap; see Methodology.
           </p>
         </section>
 
@@ -383,7 +420,7 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
             lowSampleBelow={lowSampleBelow}
             oneHz={row.oneHz}
             excluded={excluded}
-            estimate={estimate}
+            estimate={effectiveEstimate}
             notes={[
               `${fmtInt(row.casts)} casts in this selection, ${windowFilter === "all" ? "all windows" : windowFilter}.`,
               ...(timing
@@ -489,6 +526,47 @@ export default function UtilityView({ teamId, map: requestedMap, mirror = false 
                 ))
               )}
             </ol>
+            {metaShifts.length > 0 ? (
+              <div className={styles.metaShiftBox}>
+                <h3 className="label">
+                  Meta-shift · {mapPatches[0]} vs {mapPatches[mapPatches.length - 1]}
+                </h3>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Pattern</th>
+                        <th scope="col">{mapPatches[0]}</th>
+                        <th scope="col">{mapPatches[mapPatches.length - 1]}</th>
+                        <th scope="col">Delta</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {metaShifts.map((m) => {
+                        const pp = Math.round(m.deltaPp * 100);
+                        return (
+                          <tr key={`${m.side}-${m.label}`}>
+                            <td className="mono">
+                              {m.side === "attacker" ? "ATK" : "DEF"} · {m.label}
+                            </td>
+                            <td className="mono">
+                              {m.baseCount}/{m.baseOf} ({pct(m.baseShare)})
+                            </td>
+                            <td className="mono">
+                              {m.targetCount}/{m.targetOf} ({pct(m.targetShare)})
+                            </td>
+                            <td className="mono">
+                              {pp >= 0 ? `+${pp}pp` : `${pp}pp`}
+                              {m.lowSample ? " (low n)" : ""}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
           </section>
         </aside>
       </div>

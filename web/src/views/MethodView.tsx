@@ -1,4 +1,4 @@
-﻿import { EmptyState, ErrorState, Skeleton } from "../components/States";
+import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import type { IndexFile, ValidationFile } from "../lib/data";
 import { fmtInt, pct } from "../lib/format";
 import { loadIndex, loadValidation } from "../lib/loader";
@@ -111,7 +111,11 @@ export default function MethodView() {
           <li>
             Rolled-back games are removed by the event replay. Invalid-session games are dropped and counted in the build.
           </li>
-          <li>Sites are numbered by plant count, not by A, B and C. Orientation is unverified against the in-game minimap.</li>
+          <li>
+            Bomb sites are clustered by plant count (site-1 busiest) and mapped to verified A / B / C callouts in{" "}
+            <code>config/callouts.yaml</code>. Plotting Unreal Engine left-handed XY as right-handed (u, v) mirrors
+            (det = -1) each layout relative to the top-down in-game minimap across all 13 maps.
+          </li>
           <li>Operator hold shares are position samples, not rounds.</li>
         </ul>
       </section>
