@@ -306,3 +306,16 @@ Running log for the "Best AI-Powered Workflow Story" bonus. One entry per sessio
 - Visual review of `operator-1280x720.png` caught `ScaleLegend` displaying `"casts"` under Operator hold heatmaps; added `unit="samples"`.
 
 **Human changes:** none yet.
+
+---
+
+## 2026-12-09 — Phase C: JetBrains artifacts, CI workflow, and submission docs
+
+**Prompt:** Implement Phase C and report on making the project even better to win.
+
+**Result:**
+- Added `.junie/guidelines.md`, shared PyCharm run configurations (`.idea/runConfigurations/BuildAggregates.xml`, `VerifyRates.xml`), and `.github/workflows/ci.yml` (Python tests/ruff + data-leak history check + Node tests/contrast/build).
+- Authored `METHODOLOGY.md`, `TOOLING.md`, `AI_SHOWCASE.md` (Bonus Prize case study), `docs/video-script.md` (2:50 walkthrough), `docs/devpost-submission.md`, and updated `README.md`.
+- Verified: 94 Python tests pass, ruff check & format clean, 14/14 web tests pass, `npm run contrast` AA pass, `vite build` 174 ms, `scripts/check_no_data.py --history` clean.
+
+**Human changes:** none yet (pending Q10 screenshot cleanup, PyCharm/Junie captures, static hosting deploy, and video upload).
